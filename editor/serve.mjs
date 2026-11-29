@@ -8,6 +8,9 @@ const assets = new Map([
   ["/i18n.mjs", ["./dist/i18n.mjs", "text/javascript"]],
   ["/midi-keyboard.mjs", ["./dist/midi-keyboard.mjs", "text/javascript"]],
   ["/device-screen.mjs", ["./dist/device-screen.mjs", "text/javascript"]],
+  ["/modulox-emulator.wasm", ["./dist/modulox-emulator.wasm", "application/wasm"]],
+  ["/modulox-emulator-rom.bin", ["./dist/modulox-emulator-rom.bin", "application/octet-stream"]],
+  ["/modulox-emulator-licenses.txt", ["./dist/modulox-emulator-licenses.txt", "text/plain"]],
   ["/modulox-front.webp", ["./dist/modulox-front.webp", "image/webp"]],
   ["/modulox-boot.webp", ["./dist/modulox-boot.webp", "image/webp"]],
   ["/modulox-boot-still.webp", ["./dist/modulox-boot-still.webp", "image/webp"]],
@@ -51,13 +54,15 @@ const server = createServer(async (request, response) => {
   const vendor = /^\/vendor\/esptool\/((?:[a-zA-Z0-9_-]+\/)*[a-zA-Z0-9_.-]+\.(?:js|json))$/.exec(path);
   const locale = /^\/locales\/(en|es|zh|de|it|pt|ja|ko)\.json$/.test(path);
   const flag = /^\/flags\/(fr|gb|es|cn|de|it|pt|jp|kr)\.png$/.test(path);
+  const emulator = /^\/modulox-emulator(?:-(audio|engine|image|jit|storage|worker))?\.mjs$/.test(path);
   const asset = preset ? [`./dist/presets/${preset[1]}`, "application/json"] :
     pcm ? [`./dist/presets/assets/${pcm[1]}`, "application/octet-stream"] :
     firmware ? [`./dist/firmware/${firmware[1]}`, firmware[1].endsWith(".json") ? "application/json" : "application/octet-stream"] :
     factory ? [`./dist/factory/${factory[1]}`, factory[1].endsWith(".json") ? "application/json" : "application/octet-stream"] :
     vendor ? [`./dist/vendor/esptool/${vendor[1]}`, vendor[1].endsWith(".json") ? "application/json" : "text/javascript"] :
     locale ? ["./dist" + path, "application/json"] :
-    flag ? ["./dist" + path, "image/png"] : assets.get(path);
+    flag ? ["./dist" + path, "image/png"] :
+    emulator ? ["./dist" + path, "text/javascript"] : assets.get(path);
   if (!asset) {
     response.writeHead(404).end();
     return;
@@ -65,7 +70,8 @@ const server = createServer(async (request, response) => {
   try {
     const [file, mime] = asset;
     const content = await readFile(new URL(file, import.meta.url));
-    response.writeHead(200, { "Content-Type": mime + "; charset=utf-8", "Cache-Control": "no-store" });
+    const contentType = mime.startsWith("text/") ? mime + "; charset=utf-8" : mime;
+    response.writeHead(200, { "Content-Type": contentType, "Cache-Control": "no-store" });
     response.end(content);
   } catch (error) {
     console.error(error.message);

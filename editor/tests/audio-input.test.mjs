@@ -48,7 +48,7 @@ console.log("PASS: INPUT source/limits, mono/stereo routing, shared CV rules, MI
 const source = await readFile(new URL("../dist/app.mjs", import.meta.url), "utf8");
 const nodes = new Map();
 const draft = { key: "draft-input", patch };
-const context = { midiKeyboard: { setBusy() {} }, deviceScreen: { update() {} }, busy: "", port: {},
+const context = { midiKeyboard: { setBusy() {} }, deviceScreen: { update() {} }, emulator: { active: false }, busy: "", port: {},
   currentFirmware: null, deviceCatalog: { ...offlineCatalog, audioInput: false }, catalog: { ...offlineCatalog, patchManagement: true },
   current: () => draft, activeDraft: () => draft, renderFirmware() {}, renderResources() {}, renderSampleDetail() {},
   viewport: {}, canUpload: true, hasRead: true, tr, drafts: [draft], selection: { kind: "draft" },
@@ -62,5 +62,7 @@ assert.match(nodes.get("upload").title, /INPUT/);
 assert.equal(nodes.get("details").inert, false);
 context.deviceCatalog.audioInput = true;
 context.renderActions(); assert.equal(nodes.get("upload").disabled, false);
+context.emulator.active = true;
+context.renderActions(); assert.equal(nodes.get("connect").disabled, true);
 const example = JSON.parse(await readFile(new URL("../examples/INPUT-Reverb.json", import.meta.url), "utf8"));
 assert.equal(validatePatch(example, offlineCatalog), "");

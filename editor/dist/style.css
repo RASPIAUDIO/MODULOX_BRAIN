@@ -141,6 +141,18 @@ button.danger, button.remove-module { color: #ffadb4; }
 }
 .device-screen { max-width: 890px; padding-block: 32px 16px; }
 .device-screen .screen-heading p { color: var(--muted); font-size: .85rem; }
+.device-source, .emulator-controls, .emulator-actions { display: flex; flex-wrap: wrap; gap: 8px 12px; }
+.device-source { margin-bottom: 14px; }
+.device-source button[aria-pressed="true"], #emulator-start:enabled { border-color: var(--accent); }
+.emulator-panel { margin: 0 0 16px; padding: 12px; border: 1px solid var(--edge); border-radius: 8px; }
+.emulator-controls label { display: grid; gap: 4px; color: var(--muted); font-size: .82rem; min-width: 0; }
+.emulator-controls input { max-width: 100%; }
+.emulator-actions { margin-top: 10px; }
+#emulator-warning:not(:empty) { margin-top: 8px; color: var(--muted); font-size: .82rem; }
+#emulator-diagnostics { max-height: 180px; overflow: auto; font-size: .75rem; white-space: pre-wrap; }
+.device-screen[data-emulator] .device-front {
+  width: min(100%, 660px, max(375px, calc(100svh - 325px - var(--midi-drawer-height, 38px))));
+}
 .device-front {
   position: relative;
   width: min(100%, 720px, max(420px, calc(100svh - 225px)));

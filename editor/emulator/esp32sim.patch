@@ -1,0 +1,95 @@
+diff --git a/esp32s3/src/board/mod.rs b/esp32s3/src/board/mod.rs
+index 0f6845a..7f11fa9 100644
+--- a/esp32s3/src/board/mod.rs
++++ b/esp32s3/src/board/mod.rs
+@@ -12,6 +12,7 @@
+ pub use esp_soc::board::{Board, BoardEdge, BoardModel, NoBoard, VirtualCycle};
+
+ pub mod atech14;
++pub mod modulox;
+ pub mod stopwatch;
+ pub mod waveshare_amoled18;
+ pub mod waveshare_cam;
+@@ -27,6 +28,7 @@ pub use waveshare_lcd4b::*;
+ pub fn make_board(name: &str) -> Option<Board> {
+     match name {
+         "atech14" | "atech" => Some(Box::new(Atech14::new())),
++        "modulox" => Some(Box::new(modulox::Modulox::new())),
+         "none" | "bare" => Some(Box::new(NoBoard)),
+         "stopwatch" | "m5stack-stopwatch" => Some(Box::new(StopWatch::new())),
+         "waveshare-cam" | "waveshare" => Some(Box::new(WaveshareCam::new())),
+diff --git a/esp32s3/src/bus.rs b/esp32s3/src/bus.rs
+index 336aece..2fc0afc 100644
+--- a/esp32s3/src/bus.rs
++++ b/esp32s3/src/bus.rs
+@@ -49,6 +49,8 @@ pub struct SocBus {
+     pub rtc_fast: Vec<u8>,
+     pub rtc_slow: Vec<u8>,
+     pub flash: Vec<u8>,
++    pub modulox_streaming: bool,
++    pub modulox_audio: Vec<i16>,
+     pub psram: Vec<u8>,
+     pub mmu: [u32; MMU_ENTRIES],
+     pub periph: Peripherals,
+@@ -188,7 +190,7 @@ impl SocBus {
+             ble: Default::default(),
+             sram: vec![0; SRAM_SIZE], irom: vec![0; (IROM_MASK_HIGH - IROM_MASK_LOW) as usize], drom: vec![0; (DROM_MASK_HIGH - DROM_MASK_LOW) as usize],
+             rtc_fast: vec![0; 8192], rtc_slow: vec![0; 8192], flash: vec![0xff; flash_size], psram: vec![0; psram_size],
+-            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
++            mmu: [MMU_INVALID; MMU_ENTRIES], periph: Peripherals::new(mac), board: Box::new(crate::board::Atech14::new()), uart_pins: false, cycles: 0, last_fault: None, modulox_streaming: false, modulox_audio: Vec::new(), spi2_dma_fault: None, irq_dirty: false, ena_latency: Default::default(), gpio_events: None, debug: Default::default(), board_edges: true,
+             spi2_timing: false, spi2_scheduled: None, spi2_pins: None, spi3_dma_fault: None, spi3_pins: None,
+             tlb: vec![TlbEntry::EMPTY; TLB_SIZE], page_ver: Vec::new(), ver_base: [0; 7], flash_epoch: BUS_EPOCHS.fetch_add(1, std::sync::atomic::Ordering::Relaxed) << 32, code_blk: Vec::new(), tick_pending: 0, tick_budget: 0, defer_mmio: false, mmio_deferred: false, vq_violations: 0,
+             approximate_cache: None, approximate_cache_pending: 0, approximate_cache_fast_internal: false, approximate_cache_inline: false,
+diff --git a/esp32s3/src/bus/dma.rs b/esp32s3/src/bus/dma.rs
+index 70ce586..54ca968 100644
+--- a/esp32s3/src/bus/dma.rs
++++ b/esp32s3/src/bus/dma.rs
+@@ -351,6 +351,8 @@ impl SocBus {
+         let Some(ch) = self.periph.gdma.out_channel_for(if which == 0 { 3 } else { 4 }) else { return };
+         let mut need = frames as usize * bpf;
+         let mut samples: Vec<i16> = Vec::new();
++        let stereo = which == 0 && self.modulox_streaming;
++        let mut stereo_frames = 0;
+         let mut walk = DescriptorWalk::new(GDMA_DESCRIPTOR_STEP_BUDGET);
+         'transfer: while need > 0 {
+             let c = self.periph.gdma.out[ch];
+@@ -381,12 +383,26 @@ impl SocBus {
+                     self.read16_unpriced(addr.wrapping_add((sample_bytes - 2) as u32)).map(|v| v as i16)
+                 };
+                 let Ok(sample) = sample else { self.fail_dma_out(ch); break 'transfer };
+-                samples.push(sample);
++                if stereo {
++                    let right = if bpf == 4 && sample_bytes == 2 {
++                        let Ok(value) = self.read16_unpriced(addr.wrapping_add(2)) else { self.fail_dma_out(ch); break 'transfer };
++                        value as i16
++                    } else {
++                        sample
++                    };
++                    if self.modulox_audio.len() < 8192 {
++                        self.modulox_audio.extend_from_slice(&[sample, right]);
++                    }
++                    stereo_frames += 1;
++                } else {
++                    samples.push(sample);
++                }
+                 i += bpf;
+             }
+             self.periph.gdma.out[ch].buf_pos += take as u32;
+             need -= take;
+         }
++        self.periph.i2s0.frames_out += stereo_frames;
+         if !samples.is_empty() { let i2s = if which == 0 { &mut self.periph.i2s0 } else { &mut self.periph.i2s1 }; i2s.frames_out += samples.len() as u64; i2s.pcm.extend_from_slice(&samples); }
+     }
+
+diff --git a/wasm/src/lib.rs b/wasm/src/lib.rs
+index 7a155ca..6cc7c67 100644
+--- a/wasm/src/lib.rs
++++ b/wasm/src/lib.rs
+@@ -20,6 +20,7 @@ pub use ble::*;
+ pub use ethernet::*;
+ pub use nat::*;
+ mod s3;
++mod modulox;
+ #[cfg(target_arch = "wasm32")]
+ mod browser_jit;
+ use machine::MachineKind;

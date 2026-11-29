@@ -14,8 +14,9 @@ import { compareVersions, fetchFirmwareRelease, fetchFirmwareImage, readFirmware
 import { boardForModel, defaultBoard, boardProfiles } from "./hardware.mjs";
 import { recoverFirmware } from "./firmware-recovery.mjs";
 import { factoryConsentValid, prepareFactoryInstaller } from "./factory-install.mjs";
-import { initializeMidiKeyboard } from "./midi-keyboard.mjs";
-import { initializeDeviceScreen } from "./device-screen.mjs?v=2";
+import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=2";
+import { initializeDeviceScreen } from "./device-screen.mjs?v=3";
+import { initializeModuloxEmulator } from "./modulox-emulator.mjs";
 
 await initializeLanguage();
 
@@ -74,6 +75,14 @@ let selectedSample;
 let audioContext;
 let samplePlayback;
 let screen = "patches";
+const emulator = initializeModuloxEmulator($("emulator-panel"), (active, output, status) => {
+  $("device-source-usb").setAttribute("aria-pressed", String(!active));
+  $("device-source-emulator").setAttribute("aria-pressed", String(active));
+  $("device-screen").toggleAttribute("data-emulator", active);
+  deviceScreen.setEmulator(active ? { ready: Boolean(output), status, press: emulator.panelKey } : undefined);
+  midiKeyboard.setEmulator(active, output);
+  renderActions();
+}, deviceScreen.drawEmulator);
 let editorView = "graph";
 let selectedModuleCategory = "generators";
 let samplesForPatch = false;
@@ -361,7 +370,10 @@ function renderActions() {
   $("status").textContent = busy || (port ? (canUpload ? tr("Modulox connecté") : tr("Firmware en lecture seule")) : tr("USB déconnecté"));
   $("status").toggleAttribute("data-connected", Boolean(port) && !busy);
   $("connect").textContent = port ? tr("Déconnecter") : tr("Connecter en USB");
-  $("connect").disabled = Boolean(busy) || !navigator.serial;
+  $("connect").disabled = Boolean(busy) || !navigator.serial || emulator.active;
+  $("device-source-usb").disabled = Boolean(busy);
+  $("device-source-emulator").disabled = Boolean(busy);
+  $("emulator-panel").inert = Boolean(busy);
   $("refresh").disabled = Boolean(busy) || !port;
   $("nav-editor").disabled = !drafts.length || Boolean(busy);
   $("home-name").textContent = item?.patch.name || tr("Aucun patch sélectionné");
@@ -1601,6 +1613,15 @@ async function openSamples(forPatch) {
 }
 $("nav-waveforms").onclick = () => openSamples(false);
 $("nav-device").onclick = () => showScreen("device");
+$("device-source-usb").onclick = () => {
+  if (!busy && emulator.active) perform(tr("Arrêt de l’émulateur…"), () => emulator.setActive(false));
+};
+$("device-source-emulator").onclick = () => {
+  if (!busy && !emulator.active) perform(tr("Ouverture de l’émulateur…"), async () => {
+    if (port) await disconnect();
+    await emulator.setActive(true);
+  });
+};
 $("wave-library").onclick = () => openSamples(true);
 
 function sampleList() {
@@ -2246,8 +2267,8 @@ function renderFirmware() {
   $("firmware").textContent = currentFirmware?.version === firmwareRelease?.version ? tr("Réinstaller cette version") : tr("Mettre à jour");
   $("firmware-rollback").disabled = Boolean(busy) || !port || !currentFirmware?.canRollback || currentFirmware.pendingVerify;
   $("firmware-check").disabled = $("firmware-file-button").disabled = Boolean(busy);
-  $("firmware-recovery-port").disabled = $("firmware-recovery").disabled = Boolean(busy) || !navigator.serial || !firmwareRelease;
-  $("firmware-factory").disabled = Boolean(busy) || !navigator.serial;
+  $("firmware-recovery-port").disabled = $("firmware-recovery").disabled = Boolean(busy) || emulator.active || !navigator.serial || !firmwareRelease;
+  $("firmware-factory").disabled = Boolean(busy) || emulator.active || !navigator.serial;
 }
 
 function renderFactoryInstallation() {

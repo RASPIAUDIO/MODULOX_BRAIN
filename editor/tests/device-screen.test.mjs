@@ -8,7 +8,7 @@ doc.hidden = false;
 globalThis.document = doc;
 const frames = [];
 const context = {
-  createImageData: (width, height) => ({ data: new Uint8ClampedArray(width * height * 4) }),
+  createImageData: (width, height) => ({ width, height, data: new Uint8ClampedArray(width * height * 4) }),
   putImageData: frame => frames.push([...frame.data]),
 };
 const canvas = { getContext: () => context };
@@ -97,6 +97,20 @@ try {
   const pausedCount = commands.length;
   await delay(140);
   assert.equal(commands.length, pausedCount);
+
+  const virtualKeys = [];
+  screen.setEmulator({ ready: true, status: "Emulator", press: key => virtualKeys.push(key) });
+  screen.update(port, mirror, true, false);
+  screen.drawEmulator(Uint8Array.of(1, 2, 0, 1, 0, 0x00, 0xf8, 0x1f, 0x00));
+  assert.deepEqual(frames.at(-1), [255, 0, 0, 255, 0, 0, 255, 255]);
+  assert.equal(canvas.hidden, false);
+  buttons[0].dispatchEvent(new Event("click"));
+  await delay(140);
+  assert.deepEqual(virtualKeys, ["menu"]);
+  assert.equal(commands.length, pausedCount);
+  screen.update(undefined, undefined, true, false);
+  screen.setEmulator(undefined);
+  assert.equal(canvas.hidden, true);
 } finally {
   captureReply = false;
   finishRead?.();

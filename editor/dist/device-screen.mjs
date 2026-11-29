@@ -5,6 +5,14 @@ const headerBytes = 6;
 const lastBand = 255;
 const queueLimit = 16;
 
+function writeColor(pixels, offset, color) {
+  const red = color >> 11, green = (color >> 5) & 63, blue = color & 31;
+  pixels[offset] = (red << 3) | (red >> 2);
+  pixels[offset + 1] = (green << 2) | (green >> 4);
+  pixels[offset + 2] = (blue << 3) | (blue >> 2);
+  pixels[offset + 3] = 255;
+}
+
 function geometry(capability) {
   const { width, height, bandHeight } = capability ?? {};
   if (![width, height, bandHeight].every(Number.isInteger) || width < 1 || width > 320 || height < 1 ||
@@ -27,11 +35,7 @@ function applyBands(data, frame, firstBand, full, spec) {
     minimum = band + 1;
     for (let i = 0, pixel = 4 * band * spec.pixelsPerBand; i < spec.pixelsPerBand; i++, pixel += 4) {
       const color = view.getUint16(offset + 1 + i * 2); // LCD wire order, high byte first.
-      const red = color >> 11, green = (color >> 5) & 63, blue = color & 31;
-      frame.data[pixel] = (red << 3) | (red >> 2);
-      frame.data[pixel + 1] = (green << 2) | (green >> 4);
-      frame.data[pixel + 2] = (blue << 3) | (blue >> 2);
-      frame.data[pixel + 3] = 255;
+      writeColor(frame.data, pixel, color);
     }
   }
   if (full && minimum !== Math.min(next, spec.bands)) throw invalid();
@@ -47,11 +51,19 @@ export function initializeDeviceScreen(panel) {
   const keys = [];
   let current;
   let capability;
+  let emulator, emulatorFrame, emulatorPainted = false;
   let visible = false, paused = false, timer, inflight;
 
-  const isActive = () => Boolean(current?.spec && visible && !paused && !document.hidden);
+  const isVisible = () => visible && !paused && !document.hidden;
+  const isActive = () => Boolean(!emulator && current?.spec && isVisible());
 
   function render() {
+    if (emulator) {
+      if (status.textContent !== emulator.status) status.textContent = emulator.status;
+      canvas.hidden = !emulatorPainted;
+      for (const button of controls) button.disabled = !emulator.ready || !isVisible();
+      return;
+    }
     const message = !current ? tr("Connecte le Modulox en USB pour voir son écran.")
       : !current.spec ? tr("Pour synchroniser l’écran, vérifie que le firmware du Modulox est à jour.")
       : paused ? tr("Transfert USB en cours…")
@@ -109,6 +121,10 @@ export function initializeDeviceScreen(panel) {
   }
 
   function press(key) {
+    if (emulator) {
+      if (emulator.ready && isVisible()) emulator.press(key);
+      return;
+    }
     if (!isActive() || !current.ready || current.error || keys.length >= queueLimit) return;
     keys.push(key);
     schedule(0);
@@ -132,6 +148,31 @@ export function initializeDeviceScreen(panel) {
   });
 
   return {
+    setEmulator(mode) {
+      if (!mode || !emulator || emulator.ready && !mode.ready) emulatorPainted = false;
+      emulator = mode;
+      render();
+      schedule(0);
+    },
+    drawEmulator(data) {
+      if (!emulator || data.length < 5 || data[0] !== 1) return;
+      const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+      const width = view.getUint16(1, true), height = view.getUint16(3, true);
+      if (!width || !height || width > 320 || height > 320 || data.length !== 5 + 2 * width * height) return;
+      if (canvas.width !== width || canvas.height !== height) {
+        canvas.width = width;
+        canvas.height = height;
+      }
+      if (emulatorFrame?.width !== width || emulatorFrame?.height !== height) emulatorFrame = context.createImageData(width, height);
+      for (let i = 5, pixel = 0; i < data.length; i += 2, pixel += 4) {
+        writeColor(emulatorFrame.data, pixel, view.getUint16(i, true));
+      }
+      context.putImageData(emulatorFrame, 0, 0);
+      if (!emulatorPainted) {
+        emulatorPainted = true;
+        render();
+      }
+    },
     update(port, mirror, shown, busy) {
       if (port !== current?.port || mirror !== capability) {
         capability = mirror;

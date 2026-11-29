@@ -48,6 +48,12 @@ try {
   assert.match((await request("/i18n.mjs")).headers["content-type"], /javascript/);
   assert.match((await request("/midi-keyboard.mjs")).headers["content-type"], /javascript/);
   assert.match((await request("/device-screen.mjs")).headers["content-type"], /javascript/);
+  assert.match((await request("/modulox-emulator-worker.mjs")).headers["content-type"], /javascript/);
+  const wasm = await request("/modulox-emulator.wasm", { method: "HEAD" });
+  assert.equal(wasm.headers["content-type"], "application/wasm");
+  assert.ok(Number(wasm.headers["content-length"]) > 0);
+  assert.equal((await request("/modulox-emulator-rom.bin", { method: "HEAD" })).headers["content-type"], "application/octet-stream");
+  assert.equal((await request("/modulox-emulator-licenses.txt")).status, 200);
   assert.equal((await request("/modulox-front.webp", { method: "HEAD" })).headers["content-type"], "image/webp");
   for (const file of ["modulox-boot.webp", "modulox-boot-still.webp"]) {
     const response = await request("/" + file, { method: "HEAD" });

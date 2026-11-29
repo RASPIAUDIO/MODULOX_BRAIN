@@ -25,7 +25,7 @@ try {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "dist/$name") -Destination (Join-Path $package 'dist') -Recurse
     }
     foreach ($file in (Get-ChildItem -LiteralPath (Join-Path $PSScriptRoot 'dist') -File)) {
-        if ($file.Extension -in @('.mjs', '.css', '.html')) { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $package 'dist') }
+        if ($file.Extension -in @('.mjs', '.css', '.html') -or $file.Name -in @('modulox-emulator.wasm', 'modulox-emulator-rom.bin', 'modulox-emulator-licenses.txt')) { Copy-Item -LiteralPath $file.FullName -Destination (Join-Path $package 'dist') }
     }
     foreach ($name in @('modulox-front.webp', 'modulox-boot.webp', 'modulox-boot-still.webp')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "dist/$name") -Destination (Join-Path $package 'dist')

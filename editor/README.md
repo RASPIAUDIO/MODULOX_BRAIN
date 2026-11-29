@@ -19,6 +19,19 @@ de l’ordinateur. Le son sort du Modulox. Le canal 1 convient aux patches en
 mode Omni. Pour un patch réglé sur un canal précis, choisir ce canal dans le
 tiroir.
 
+Dans **Écran du Modulox**, choisir **Émulateur bêta**, le modèle (32/16 Mio
+ou 16/8 Mio) et le firmware (1.7.0-dev.1 ou 1.3.3), puis cliquer sur
+**Démarrer**. Le clavier en bas s’ouvre au démarrage. Le son sort de
+l’ordinateur. **Brancher un clavier MIDI** permet de jouer avec un clavier
+externe. La molette et les flèches font aussi tourner l’encodeur de la façade.
+
+Pour essayer un autre build A/B de Modulox Brain 2.0, choisir le modèle
+correspondant et sélectionner son `.bin` d’application dans **Binaire
+facultatif**. Le navigateur conserve la mémoire virtuelle de chaque firmware.
+**Arrêter**, puis **Réinitialiser la mémoire**, remet ce firmware à l’état usine.
+La prise audio d’entrée est silencieuse pendant la bêta. Voir le
+[code du noyau et sa procédure de compilation](emulator/README.md).
+
 Pour publier l’éditeur, lancer `node editor/build-web.mjs` depuis la racine,
 puis servir le contenu de `editor/dist/` en HTTPS. Ce script prépare l’index
 des presets et les deux exemples avec les fichiers déjà présents dans le

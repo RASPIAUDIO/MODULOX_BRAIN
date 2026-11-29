@@ -12,7 +12,7 @@ EXAMPLES = {
 
 
 class EditorHandler(SimpleHTTPRequestHandler):
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript"}
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".mjs": "text/javascript", ".wasm": "application/wasm"}
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=EDITOR / "dist", **kwargs)

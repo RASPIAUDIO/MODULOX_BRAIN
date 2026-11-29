@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Modulox · Éditeur de patches</title>
-  <link rel="stylesheet" href="./style.css?v=27">
+  <link rel="stylesheet" href="./style.css?v=28">
 </head>
 <body>
   <header class="bar">
@@ -90,6 +90,26 @@
       <h1 id="device-screen-title">Écran du Modulox</h1>
       <p role="status">Connecte le Modulox en USB pour voir son écran.</p>
     </header>
+    <div class="device-source" role="group" aria-label="Source de l’écran">
+      <button type="button" id="device-source-usb" aria-pressed="true">Modulox USB</button>
+      <button type="button" id="device-source-emulator" aria-pressed="false">Émulateur bêta</button>
+    </div>
+    <section id="emulator-panel" class="emulator-panel" aria-label="Émulateur Modulox" hidden>
+      <div class="emulator-controls">
+        <label>Modèle <select id="emulator-model"></select></label>
+        <label>Firmware <select id="emulator-version"></select></label>
+        <label>Binaire facultatif <input type="file" id="emulator-file" accept=".bin,.json"></label>
+      </div>
+      <div class="emulator-actions">
+        <button type="button" id="emulator-start">Démarrer</button>
+        <button type="button" id="emulator-stop" disabled>Arrêter</button>
+        <button type="button" id="emulator-midi" disabled>Brancher un clavier MIDI</button>
+        <select id="emulator-midi-input" aria-label="Entrée MIDI" hidden></select>
+        <button type="button" id="emulator-reset" disabled>Réinitialiser la mémoire</button>
+      </div>
+      <p id="emulator-warning" role="status"></p>
+      <pre id="emulator-diagnostics" translate="no" hidden></pre>
+    </section>
     <div class="device-front">
       <img class="device-face" src="./modulox-front.webp" width="2500" height="2168" alt="" loading="lazy" draggable="false">
       <div class="device-display">
@@ -340,6 +360,6 @@
       <div class="piano-scroll"><div class="midi-piano" id="midi-piano" role="group" aria-label="Touches du piano"></div></div>
     </div>
   </details>
-  <script type="module" src="./app.mjs?v=30"></script>
+  <script type="module" src="./app.mjs?v=31"></script>
 </body>
 </html>
