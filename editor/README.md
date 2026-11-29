@@ -18,6 +18,9 @@ puis jouer avec les touches affichées, à la souris, au doigt ou avec le clavie
 de l’ordinateur. Le son sort du Modulox. Le canal 1 convient aux patches en
 mode Omni. Pour un patch réglé sur un canal précis, choisir ce canal dans le
 tiroir.
+Garder une touche enfoncée prolonge la note. Activer **Maintien** pour que
+les notes continuent après avoir relâché les touches. Rejouer une note
+l’arrête. Désactiver **Maintien** relâche toutes les notes maintenues.
 
 Dans **Écran du Modulox**, choisir **Émulateur bêta**, le modèle (32/16 Mio
 ou 16/8 Mio) et le firmware (1.7.0-dev.1 ou 1.3.3), puis cliquer sur

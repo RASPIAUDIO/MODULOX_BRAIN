@@ -469,6 +469,7 @@ button.remove-module { margin-top: 12px; }
 .midi-toolbar { flex-wrap: wrap; margin-block-end: 8px; color: var(--muted); font-size: .8rem; }
 #midi-status { flex: 1 1 205px; }
 .midi-toolbar select { padding-inline: 6px; }
+.midi-toolbar button[aria-pressed="true"] { border-color: var(--accent); }
 .midi-octave output { min-width: 42px; text-align: center; }
 .midi-octave button { padding-inline: 9px; }
 .piano-scroll { overflow-x: auto; scrollbar-width: thin; border-radius: 4px; }
@@ -483,6 +484,7 @@ button.remove-module { margin-top: 12px; }
   border-radius: 0 0 4px 4px;
   touch-action: pan-x;
   user-select: none;
+  -webkit-touch-callout: none;
   font: 600 .72rem var(--mono);
 }
 .midi-piano .white-key { width: calc(100% / 15); height: 100%; background: #eeedf2; color: #23262e; border-color: #777886; }

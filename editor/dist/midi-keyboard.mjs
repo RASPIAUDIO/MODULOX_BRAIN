@@ -7,6 +7,7 @@ const shortcuts = [
 ];
 const keyOffsets = new Map(shortcuts.map((code, index) => [code, index]));
 keyOffsets.set("Comma", 12);
+const activationKeys = new Set(["Space", "Enter", "NumpadEnter"]);
 
 export function moduloxOutputs(outputs) {
   return [...outputs].filter(port => port.state === "connected" && /\bmodulox\b/i.test(port.name ?? ""));
@@ -15,6 +16,7 @@ export function moduloxOutputs(outputs) {
 export function createNotePlayer(onChange) {
   const inputs = new Map();
   const counts = new Map();
+  const latched = new Map();
   let output;
   let channel = 0;
 
@@ -35,6 +37,31 @@ export function createNotePlayer(onChange) {
     }
     inputs.clear();
     counts.clear();
+    latched.clear();
+  }
+
+  function press(input, note) {
+    if (inputs.has(input)) return false;
+    const count = counts.get(note) ?? 0;
+    if (count === 0 && !send(0x90, note, 96)) return false;
+    inputs.set(input, note);
+    counts.set(note, count + 1);
+    if (count === 0) onChange(note, true);
+    return true;
+  }
+
+  function release(input) {
+    if (!inputs.has(input)) return;
+    const note = inputs.get(input);
+    inputs.delete(input);
+    const count = counts.get(note) - 1;
+    if (count > 0) {
+      counts.set(note, count);
+      return;
+    }
+    counts.delete(note);
+    send(0x80, note, 0);
+    onChange(note, false);
   }
 
   return {
@@ -44,27 +71,21 @@ export function createNotePlayer(onChange) {
       output = port;
       channel = nextChannel;
     },
-    press(input, note) {
-      if (inputs.has(input)) return false;
-      const count = counts.get(note) ?? 0;
-      if (count === 0 && !send(0x90, note, 96)) return false;
-      inputs.set(input, note);
-      counts.set(note, count + 1);
-      if (count === 0) onChange(note, true);
-      return true;
-    },
-    release(input) {
-      if (!inputs.has(input)) return;
-      const note = inputs.get(input);
-      inputs.delete(input);
-      const count = counts.get(note) - 1;
-      if (count > 0) {
-        counts.set(note, count);
+    press,
+    release,
+    toggleLatch(note) {
+      const input = latched.get(note);
+      if (input) {
+        latched.delete(note);
+        release(input);
         return;
       }
-      counts.delete(note);
-      send(0x80, note, 0);
-      onChange(note, false);
+      const latch = Symbol();
+      if (press(latch, note)) latched.set(note, latch);
+    },
+    releaseLatched() {
+      for (const input of latched.values()) release(input);
+      latched.clear();
     },
     releaseAll,
   };
@@ -77,6 +98,7 @@ export function initializeMidiKeyboard(drawer) {
   const portLabel = drawer.querySelector("#midi-port-label");
   const ports = drawer.querySelector("#midi-port");
   const channel = drawer.querySelector("#midi-channel");
+  const hold = drawer.querySelector("#midi-hold");
   const octaveDown = drawer.querySelector("#midi-octave-down");
   const octaveUp = drawer.querySelector("#midi-octave-up");
   const octaveLabel = drawer.querySelector("#midi-octaves");
@@ -87,6 +109,7 @@ export function initializeMidiKeyboard(drawer) {
   let suspended = false;
   let requesting = false;
   let emulatorMode = false;
+  let holdMode = false;
   const startNote = () => 12 * (octave + 1);
   const player = createNotePlayer((note, held) => {
     keys[note - startNote()]?.toggleAttribute("data-held", held);
@@ -101,12 +124,13 @@ export function initializeMidiKeyboard(drawer) {
     key.style.left = (100 * whiteKeys / 15) + "%";
     if (!black) whiteKeys++;
     key.addEventListener("pointerdown", event => {
-      if (event.button === 0 && press(event.pointerId, offset)) key.setPointerCapture(event.pointerId);
+      if (!holdMode && event.button === 0 && press(event.pointerId, offset)) key.setPointerCapture(event.pointerId);
     });
-    for (const eventName of ["pointerup", "pointercancel", "lostpointercapture"]) {
-      key.addEventListener(eventName, event => player.release(event.pointerId));
-    }
     key.addEventListener("click", event => {
+      if (holdMode && canPlay()) {
+        player.toggleLatch(startNote() + offset);
+        return;
+      }
       if (event.detail !== 0) return;
       const input = Symbol();
       if (press(input, offset)) setTimeout(() => player.release(input), 160);
@@ -114,6 +138,18 @@ export function initializeMidiKeyboard(drawer) {
     piano.append(key);
     return key;
   });
+  piano.addEventListener("contextmenu", event => {
+    if (event.target.closest(".piano-key:enabled")) event.preventDefault();
+  });
+  for (const eventName of ["pointerup", "pointercancel"]) {
+    document.addEventListener(eventName, event => player.release(event.pointerId), { capture: true });
+  }
+  // The browser can drop capture while the button is still held.
+  function releaseInactivePointer(event) {
+    if (!(event.buttons & 1)) player.release(event.pointerId);
+  }
+  document.addEventListener("lostpointercapture", releaseInactivePointer, { capture: true });
+  document.addEventListener("pointermove", releaseInactivePointer, { capture: true });
 
   for (let number = 1; number <= 16; number++) channel.add(new Option(number, number - 1));
 
@@ -128,14 +164,19 @@ export function initializeMidiKeyboard(drawer) {
     });
   }
 
+  function canPlay() {
+    return drawer.open && !suspended && Boolean(output);
+  }
+
   function press(input, offset) {
-    return drawer.open && !suspended && player.press(input, startNote() + offset);
+    return canPlay() && player.press(input, startNote() + offset);
   }
 
   function renderControls() {
     const disabled = suspended || requesting;
     connect.disabled = disabled || typeof navigator.requestMIDIAccess !== "function";
     ports.disabled = channel.disabled = disabled;
+    hold.disabled = disabled || !output;
     octaveDown.disabled = disabled || octave <= 0;
     octaveUp.disabled = disabled || octave >= 7;
     keys.forEach(key => { key.disabled = disabled || !output; });
@@ -179,6 +220,11 @@ export function initializeMidiKeyboard(drawer) {
 
   ports.onchange = refreshOutputs;
   channel.onchange = () => player.configure(output, Number(channel.value));
+  hold.onclick = () => {
+    holdMode = !holdMode;
+    hold.setAttribute("aria-pressed", String(holdMode));
+    if (!holdMode) player.releaseLatched();
+  };
   octaveDown.onclick = () => shiftOctave(-1);
   octaveUp.onclick = () => shiftOctave(1);
 
@@ -190,14 +236,20 @@ export function initializeMidiKeyboard(drawer) {
   }
 
   document.addEventListener("keydown", event => {
-    const offset = keyOffsets.get(event.code);
+    const pianoKey = activationKeys.has(event.code) ? keys.indexOf(event.target) : -1;
+    const offset = pianoKey < 0 ? keyOffsets.get(event.code) : pianoKey;
     if (offset === undefined || event.defaultPrevented || event.isComposing || event.ctrlKey || event.altKey || event.metaKey ||
-        !drawer.open || !output || suspended || document.querySelector("dialog[open]") ||
+        !canPlay() || document.querySelector("dialog[open]") ||
         event.target.closest?.("input, textarea, select, [contenteditable]")) return;
     event.preventDefault();
-    if (!event.repeat) press(event.code, offset);
+    if (event.repeat) return;
+    if (holdMode) player.toggleLatch(startNote() + offset);
+    else press(event.code, offset);
   });
-  document.addEventListener("keyup", event => player.release(event.code));
+  document.addEventListener("keyup", event => {
+    if (activationKeys.has(event.code) && keys.includes(event.target)) event.preventDefault();
+    player.release(event.code);
+  });
   window.addEventListener("blur", player.releaseAll);
   window.addEventListener("pagehide", player.releaseAll);
   document.addEventListener("visibilitychange", () => { if (document.hidden) player.releaseAll(); });

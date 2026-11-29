@@ -14,7 +14,7 @@ import { compareVersions, fetchFirmwareRelease, fetchFirmwareImage, readFirmware
 import { boardForModel, defaultBoard, boardProfiles } from "./hardware.mjs";
 import { recoverFirmware } from "./firmware-recovery.mjs";
 import { factoryConsentValid, prepareFactoryInstaller } from "./factory-install.mjs";
-import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=2";
+import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=3";
 import { initializeDeviceScreen } from "./device-screen.mjs?v=3";
 import { initializeModuloxEmulator } from "./modulox-emulator.mjs";
 

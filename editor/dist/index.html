@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Modulox · Éditeur de patches</title>
-  <link rel="stylesheet" href="./style.css?v=28">
+  <link rel="stylesheet" href="./style.css?v=29">
 </head>
 <body>
   <header class="bar">
@@ -351,6 +351,7 @@
         <label id="midi-port-label" hidden>Sortie MIDI <select id="midi-port"></select></label>
         <p id="midi-status" role="status">Branche le Modulox en USB et active le MIDI.</p>
         <label class="midi-channel">Canal MIDI <select id="midi-channel"></select></label>
+        <button id="midi-hold" type="button" aria-pressed="false" disabled>Maintien</button>
         <div class="midi-octave">
           <button id="midi-octave-down" type="button" aria-label="Octave inférieure">−</button>
           <output id="midi-octaves" aria-label="Plage de notes"></output>
@@ -360,6 +361,6 @@
       <div class="piano-scroll"><div class="midi-piano" id="midi-piano" role="group" aria-label="Touches du piano"></div></div>
     </div>
   </details>
-  <script type="module" src="./app.mjs?v=31"></script>
+  <script type="module" src="./app.mjs?v=32"></script>
 </body>
 </html>

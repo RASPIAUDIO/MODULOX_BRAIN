@@ -33,6 +33,26 @@ player.releaseAll();
 assert.deepEqual(messages.slice(-2), [[0x90, 60, 96], [0x80, 60, 0]]);
 assert.equal(active.size, 0);
 
+messages.length = 0;
+player.press("KeyZ", 48);
+player.toggleLatch(48);
+player.toggleLatch(50);
+player.release("KeyZ");
+assert.deepEqual(messages, [[0x90, 48, 96], [0x90, 50, 96]]);
+assert.deepEqual([...active], [48, 50]);
+player.toggleLatch(48);
+assert.deepEqual(messages.at(-1), [0x80, 48, 0]);
+player.press("KeyX", 50);
+player.releaseLatched();
+assert.deepEqual([...active], [50]);
+player.release("KeyX");
+assert.deepEqual(messages.at(-1), [0x80, 50, 0]);
+player.toggleLatch(60);
+player.releaseAll();
+player.toggleLatch(60);
+assert.deepEqual(messages.slice(-3), [[0x90, 60, 96], [0x80, 60, 0], [0x90, 60, 96]]);
+player.releaseAll();
+
 output.state = "disconnected";
 assert.equal(player.press("KeyZ", 48), false);
 assert.equal(active.size, 0);
