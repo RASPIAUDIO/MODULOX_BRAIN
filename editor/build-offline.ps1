@@ -47,6 +47,9 @@ try {
         $example = Join-Path $PSScriptRoot "../firmware/patches/$name"
         Copy-Item -LiteralPath $example -Destination (Join-Path $package 'dist/examples')
     }
+    foreach ($name in @('INPUT-Reverb.json', 'INPUT-Phaser.json', 'INPUT-Flanger.json')) {
+        Copy-Item -LiteralPath (Join-Path $PSScriptRoot "examples/$name") -Destination (Join-Path $package 'dist/examples')
+    }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../LICENSE') -Destination $package
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../firmware/third_party/open303/LICENSE') -Destination (Join-Path $package 'OPEN303-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PRESETS.md') -Destination $package

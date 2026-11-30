@@ -74,6 +74,8 @@ void SynthVoice::select_plan(const AudioPlan& plan)
     chorus_.reset();
     rotary_.reset();
     reverb_.reset();
+    phaser_.reset();
+    flanger_.reset();
     compressor_.reset();
     input_.reset();
     output_gain_ = 1.0f;
@@ -479,7 +481,7 @@ void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
     if (plan_.modulation || plan_.control_count) update_lfos();
     update_controls();
     const bool has_delay = plan_.has(delay);
-    const bool tails = has_delay || plan_.has(chorus) || plan_.has(rotary) || plan_.has(reverb) || plan_.has(compressor);
+    const bool tails = has_delay || plan_.has(chorus) || plan_.has(rotary) || plan_.has(reverb) || plan_.has(compressor) || plan_.has(phaser) || plan_.has(flanger);
     if (!sounding && !tails && !plan_.has(audio_input) && !sample_preview_.active()) {
         midi_trigger_ = false;
         std::fill_n(stereo, 2 * block_frames, int16_t{0});
@@ -880,10 +882,12 @@ bool SynthVoice::render_stereo_node(int slot, Voice& voice, float* left, float* 
         std::copy_n(input_right, block_frames, right);
         compressor_.process(left, right, block_frames, modulation(compressor_threshold));
         break;
-    case chorus: case rotary: case delay: case reverb:
+    case phaser: case flanger: case chorus: case rotary: case delay: case reverb:
         std::copy_n(input, block_frames, left);
         if (right != left) std::copy_n(input_right, block_frames, right);
-        if (slot == chorus) chorus_.process(left, right, block_frames, modulation(chorus_rate), modulation(chorus_depth), modulation(chorus_mix));
+        if (slot == phaser) phaser_.process(left, right, block_frames);
+        else if (slot == flanger) flanger_.process(left, right, block_frames);
+        else if (slot == chorus) chorus_.process(left, right, block_frames, modulation(chorus_rate), modulation(chorus_depth), modulation(chorus_mix));
         else if (slot == reverb) reverb_.process(left, right, block_frames, modulation(reverb_decay), modulation(reverb_damping),
             modulation(reverb_predelay), modulation(reverb_width), modulation(reverb_mix));
         else if (slot == rotary) rotary_.process(left, right, block_frames, modulation(rotary_speed), modulation(rotary_depth), modulation(rotary_mix));

@@ -5,7 +5,7 @@ import {
   connectionError, firstOscillator, fm4Topologies, modulationError, moduleSpec, nodeSpec, normalizePatch, offlineCatalog, outputModule,
   patchForDevice, pitchCatalog, playSettings, routingError, sampleModuleTypes, timingModuleTypes, usesVaExpansion,
   modulePaletteGroups, simpleEffectTypes, stereoModuleTypes, usesFm4, vaModuleTypes, validatePatch, patchCategories,
-} from "./patch.mjs?v=18";
+} from "./patch.mjs?v=19";
 import { deleteSample, drawSample, readSample, readSamples, sampleRate, sampleWav, saveSample } from "./samples.mjs?v=7";
 import { loadPresetAssets } from "./preset-assets.mjs";
 import { loadFactoryBank, planFactoryUpload, uploadFactoryBank } from "./factory-bank.mjs?v=2";
@@ -16,7 +16,7 @@ import { recoverFirmware } from "./firmware-recovery.mjs";
 import { factoryConsentValid, prepareFactoryInstaller } from "./factory-install.mjs";
 import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=3";
 import { initializeDeviceScreen } from "./device-screen.mjs?v=3";
-import { initializeModuloxEmulator } from "./modulox-emulator.mjs";
+import { initializeModuloxEmulator } from "./modulox-emulator.mjs?v=2";
 
 await initializeLanguage();
 
@@ -412,11 +412,13 @@ function renderActions() {
   const insertError = draft && port && ((!deviceCatalog?.simpleEffects && draft.patch.modules.some(node => simpleEffectTypes.includes(node.type))) ||
     (!deviceCatalog?.tb303 && draft.patch.modules.some(node => node.type === "TB-303")))
     ? tr("Decimator, Bitcrusher, Compressor et TB-303 demandent le firmware 1.6.0.") : "";
+  const modulationEffectsError = draft && port && !deviceCatalog?.modulationEffects && draft.patch.modules.some(node => ["Phaser", "Flanger"].includes(node.type))
+    ? tr("Phaser et Flanger demandent le nouveau firmware.") : "";
   const inputError = draft && port && !deviceCatalog?.audioInput && draft.patch.modules.some(node => node.type === "INPUT")
     ? tr("Le module INPUT demande le nouveau firmware avec entrée audio en direct.") : "";
   const fmError = draft && port && !deviceCatalog?.fm4 && usesFm4(draft.patch)
     ? tr("FM4 et le couplage des Osc demandent le nouveau firmware FM.") : "";
-  $("upload").disabled = !port || !canUpload || Boolean(busy) || Boolean(budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || inputError || fmError) ||
+  $("upload").disabled = !port || !canUpload || Boolean(busy) || Boolean(budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError) ||
     Boolean(draft?.key.startsWith("f") && !catalog.patchManagement);
   $("upload").textContent = draft?.targetFile ? tr("Remplacer sur le Modulox") : tr("Envoyer au Modulox");
   $("delete-patch").hidden = selection?.kind !== "usb";
@@ -435,7 +437,7 @@ function renderActions() {
   $("modules-toggle").disabled = !draft;
   $("parameter-view").inert = Boolean(busy);
   if (screen === "samples") renderSampleDetail();
-  $("upload").title = budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || inputError || fmError || (draft?.key.startsWith("f") && !catalog.patchManagement
+  $("upload").title = budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError || (draft?.key.startsWith("f") && !catalog.patchManagement
     ? tr("Le remplacement d’un patch d’usine nécessite le nouveau firmware.")
     : canUpload ? "" : tr("Connecte un Modulox avec le firmware compatible."));
   $("arrange").hidden = !draft;
@@ -445,7 +447,7 @@ function renderActions() {
     : isModulationSource(cableSource)
     ? tr("Choisis une entrée de modulation bleue. Échap annule le câble.")
     : tr("Choisis une entrée audio. Échap annule le câble."))
-    : budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || inputError || fmError || (draft ? (editorView === "graph" ? tr("Dépose des modules mono ou stéréo. Pan ou Stereo convertissent une source mono.") : "")
+    : budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError || (draft ? (editorView === "graph" ? tr("Dépose des modules mono ou stéréo. Pan ou Stereo convertissent une source mono.") : "")
       : item ? tr("Sélectionne un module pour voir ses paramètres.") : "");
 }
 
@@ -1246,6 +1248,8 @@ function renderNodeControls(details, node, patch, sliders = false) {
     details.append(element("p", tr("Filtre mono adapté du mode TB_303 d’Open303 TeeBee : quatre étages couplés, retour passe-haut 150 Hz et suréchantillonnage x4. Cutoff et Reso acceptent une modulation. Drive ajoute une saturation d’entrée ; Mix=0 conserve le signal sec. Ce module ne reproduit pas à lui seul l’accent, le slide ou la voix complète d’une TB-303.")));
   } else if (node.type === "Reverb") {
     details.append(element("p", tr("Reverb stéréo : Decay règle la décroissance, Damping atténue les aigus, Pre-delay retarde les réflexions, Width règle la largeur et Mix le dosage.")));
+  } else if (["Phaser", "Flanger"].includes(node.type)) {
+    details.append(element("p", tr("Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.")));
   } else if (node.type === "Chorus") {
     details.append(element("p", tr("Chorus stéréo : Rate règle la vitesse, Depth la profondeur et Mix le dosage. Une valeur de Rate de 100 correspond à 1 Hz.")));
   } else if (node.type === "Rotary") {

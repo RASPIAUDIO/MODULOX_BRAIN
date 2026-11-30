@@ -95,6 +95,97 @@ private:
     float depth_ = 0, wet_ = 0;
 };
 
+// Both effects run once after the voice sum. Coefficients/controls are ramped
+// across a block; no allocation or transcendental functions in the sample loop.
+class Phaser {
+public:
+    ModuleParameters controls() { return {"Phaser", parameters_}; }
+    void reset() { phase_ = 0; wet_ = feedback_ = 0; coefficient_[0] = coefficient_[1] = -0.9f;
+        for (auto& channel : state_) for (auto& stage : channel) stage = 0;
+        last_[0] = last_[1] = 0; }
+    void process(float* left, float* right, unsigned frames)
+    {
+        if (!frames) return;
+        const uint32_t increment = uint32_t(parameters_[0].get() * (4294967296.0 / (100 * 44100)));
+        const float target_wet = parameters_[3].get() * 0.01f;
+        const float target_feedback = parameters_[2].get() * 0.01f;
+        float target[2], step[2];
+        for (unsigned c = 0; c < 2; ++c) {
+            const float frequency = std::clamp(parameters_[4].get() * std::exp2(parameters_[1].get() * 0.03f *
+                Osc::sample(0, phase_ + increment * (frames / 2) + c * 0x40000000u)), 40.f, 8000.f);
+            const float t = std::tan(frequency * (3.14159265358979323846f / 44100));
+            target[c] = (t - 1) / (t + 1);
+            step[c] = (target[c] - coefficient_[c]) / frames;
+        }
+        const float wet_step = (target_wet - wet_) / frames, feedback_step = (target_feedback - feedback_) / frames;
+        for (unsigned i = 0; i < frames; ++i) {
+            wet_ += wet_step; feedback_ += feedback_step;
+            for (unsigned c = 0; c < 2; ++c) {
+                coefficient_[c] += step[c];
+                float& dry = c ? right[i] : left[i];
+                float value = dry + feedback_ * last_[c];
+                for (float& state : state_[c]) {
+                    const float next = coefficient_[c] * value + state;
+                    state = value - coefficient_[c] * next;
+                    value = next;
+                }
+                // Bound the feedback path under extreme resonant/full-scale input.
+                last_[c] = std::clamp(value, -32768.f, 32767.f);
+                dry += (value - dry) * wet_;
+            }
+            phase_ += increment;
+        }
+        wet_ = target_wet; feedback_ = target_feedback;
+        std::copy_n(target, 2, coefficient_);
+    }
+private:
+    Parameter parameters_[5] = {{"Rate", 5, 500, 1, 30, "x0.01Hz"}, {"Depth", 0, 100, 1, 70, "%"},
+        {"Feedback", -90, 90, 1, 30, "%"}, {"Mix", 0, 100, 1, 50, "%"}, {"Center", 100, 2000, 1, 700, "Hz"}};
+    uint32_t phase_ = 0;
+    float state_[2][6]{}, last_[2]{}, coefficient_[2]{-0.9f, -0.9f};
+    float wet_ = 0, feedback_ = 0;
+};
+
+class Flanger {
+public:
+    ModuleParameters controls() { return {"Flanger", parameters_}; }
+    unsigned allocated_bytes() const { return memory_.allocated() ? 4096 : 0; }
+    bool prepare() { return memory_.prepare(2 * capacity); }
+    void reset() { position_ = filled_ = phase_ = 0; wet_ = feedback_ = depth_ = 0; delay_ = 88.2f; }
+    void process(float* left, float* right, unsigned frames)
+    {
+        if (!frames || !memory_.allocated()) return;
+        const uint32_t increment = uint32_t(parameters_[0].get() * (4294967296.0 / (100 * 44100)));
+        const float targets[]{parameters_[3].get() * 0.01f, parameters_[2].get() * 0.01f,
+            parameters_[1].get() * 0.009f, parameters_[4].get() * 4.41f};
+        const float steps[]{(targets[0] - wet_) / frames, (targets[1] - feedback_) / frames,
+            (targets[2] - depth_) / frames, (targets[3] - delay_) / frames};
+        for (unsigned i = 0; i < frames; ++i) {
+            wet_ += steps[0]; feedback_ += steps[1]; depth_ += steps[2]; delay_ += steps[3];
+            for (unsigned c = 0; c < 2; ++c) {
+                auto* data = memory_.get() + c * capacity;
+                float& dry = c ? right[i] : left[i];
+                const float distance = std::clamp(delay_ * (1 + depth_ * Osc::sample(0, phase_ + c * 0x40000000u)), 1.f, float(capacity - 2));
+                const float delayed = AudioMemory::tap(data, capacity, position_, filled_, distance);
+                data[position_] = AudioMemory::pcm(dry + delayed * feedback_);
+                dry += (delayed - dry) * wet_;
+            }
+            phase_ += increment;
+            if (++position_ == capacity) position_ = 0;
+            filled_ += filled_ < capacity;
+        }
+        wet_ = targets[0]; feedback_ = targets[1]; depth_ = targets[2]; delay_ = targets[3];
+    }
+private:
+    static constexpr unsigned capacity = 1024;
+    Parameter parameters_[5] = {{"Rate", 5, 500, 1, 30, "x0.01Hz"}, {"Depth", 0, 100, 1, 70, "%"},
+        {"Feedback", -90, 90, 1, 30, "%"}, {"Mix", 0, 100, 1, 50, "%"}, {"Delay", 3, 100, 1, 20, "x0.1ms"}};
+    AudioMemory memory_;
+    unsigned position_ = 0, filled_ = 0;
+    uint32_t phase_ = 0;
+    float wet_ = 0, feedback_ = 0, depth_ = 0, delay_ = 88.2f;
+};
+
 class Rotary {
 public:
     ModuleParameters controls() { return {"Rotary", parameters_}; }

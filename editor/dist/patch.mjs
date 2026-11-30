@@ -10,12 +10,12 @@ export const patchCategories = [
 export const timingModuleTypes = ["Clock", "Arpeggiator", "S&H", "Random", "Gain/Offset", "Slew"];
 export const vaModuleTypes = ["Noise", "Sub", "VCA", "Ring Mod", "Wavefolder"];
 export const simpleEffectTypes = ["Decimator", "Bitcrusher", "Compressor"];
-export const stereoModuleTypes = ["Pan", "Chorus", "Rotary", "Reverb", "Compressor", "Stereo", "Mono", "Stereo Mix"];
+export const stereoModuleTypes = ["Pan", "Phaser", "Flanger", "Chorus", "Rotary", "Reverb", "Compressor", "Stereo", "Mono", "Stereo Mix"];
 // Palette presentation only: patch types, limits and DSP identities stay unchanged.
 export const moduleCategories = [
   { id: "generators", label: "Generators", types: ["Osc", "Sampler", "FM4", "Granulizer", "Noise", "Sub", "INPUT"] },
   { id: "effects", label: "Effects", types: ["Filter", "TB-303", "Disto", "Decimator", "Bitcrusher", "Compressor", "Ring Mod", "Wavefolder"] },
-  { id: "time", label: "Time effects", types: ["Delay", "Reverb", "Chorus", "Rotary"] },
+  { id: "time", label: "Time effects", types: ["Delay", "Reverb", "Chorus", "Rotary", "Phaser", "Flanger"] },
   { id: "modulation", label: "Modulation", types: ["ADSR", "Env", "LFO", "S&H", "Random", "Gain/Offset", "Slew"] },
   { id: "midi", label: "MIDI & Clock", types: ["MIDI", "Clock", "Arpeggiator"] },
   { id: "routing", label: "Routing", types: ["Mix", "VCA", "Pan", "Stereo", "Mono", "Stereo Mix"] },
@@ -58,6 +58,7 @@ export const offlineCatalog = {
   simpleEffects: true,
   tb303: true,
   audioInput: true,
+  modulationEffects: true,
   output: { inputChannels: 2, modulationInputs: ["Pitch", "Level"] },
   settings: { parameters: [
     { name: "Voices", min: 1, max: 8, initial: 1 },
@@ -229,6 +230,15 @@ export const offlineCatalog = {
         { name: "Depth", min: 0, max: 100, initial: 50, unit: "%" },
         { name: "Mix", min: 0, max: 100, initial: 30, unit: "%" },
       ] },
+    ...["Phaser", "Flanger"].map(type => ({ type, limit: 1, inputs: 1, inputChannels: 2, outputChannels: 2, sharedEffect: true,
+      modulationInputs: [], parameters: [
+        { name: "Rate", min: 5, max: 500, initial: 30, unit: "x0.01Hz" },
+        { name: "Depth", min: 0, max: 100, initial: 70, unit: "%" },
+        { name: "Feedback", min: -90, max: 90, initial: 30, unit: "%" },
+        { name: "Mix", min: 0, max: 100, initial: 50, unit: "%" },
+        type === "Phaser" ? { name: "Center", min: 100, max: 2000, initial: 700, unit: "Hz" }
+          : { name: "Delay", min: 3, max: 100, initial: 20, unit: "x0.1ms" },
+      ] })),
     { type: "Rotary", limit: 1, inputs: 1, inputChannels: 2, outputChannels: 2, sharedEffect: true,
       modulationInputs: ["Speed", "Depth", "Mix"], parameters: [
         { name: "Speed", min: 0, max: 1, initial: 0, choices: ["Slow", "Fast"] },

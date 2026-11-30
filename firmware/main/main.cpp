@@ -139,7 +139,7 @@ const std::array<ModuleParameters, max_patch_modules>& patch_modules()
           voice.chorus_controls(), voice.rotary_controls(), {"Stereo", {}}, {"Mono", {}},
           voice.stereo_mix_controls(),
           voice.fm4_controls(), voice.reverb_controls(),
-          voice.decimator_controls(), voice.bitcrusher_controls(), voice.compressor_controls(), voice.tb303_controls(), voice.input_controls(),
+          voice.decimator_controls(), voice.bitcrusher_controls(), voice.compressor_controls(), voice.tb303_controls(), voice.input_controls(), voice.phaser_controls(), voice.flanger_controls(),
     };
     return modules;
 }
@@ -931,7 +931,7 @@ bool resource_info(cJSON* object)
     constexpr auto internal = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
     auto* allocated = cJSON_AddObjectToObject(object, "allocatedEffects");
     if (!allocated) return false;
-    for (const int slot : {delay, chorus, rotary, reverb})
+    for (const int slot : {delay, chorus, rotary, reverb, flanger})
         if (!cJSON_AddNumberToObject(allocated, patch_module_types[slot], voice.effect_allocated_bytes(slot))) return false;
     return cJSON_AddNumberToObject(object, "version", 1) &&
         cJSON_AddNumberToObject(object, "timestampMs", esp_timer_get_time() / 1000) &&

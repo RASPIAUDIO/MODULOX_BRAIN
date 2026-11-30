@@ -49,7 +49,7 @@ assert.equal(payload["application/x-modulox-module"], "Osc");
 categories.children.find(b => b.dataset.category === "time").onclick();
 assert.equal(categories.children.find(b => b.dataset.category === "time").focused, true);
 assert.equal(palette.attributes["aria-label"], "Modules : Time effects");
-assert.deepEqual(palette.children.map(b => b.text), ["Delay", "Reverb", "Chorus", "Rotary"]);
+assert.deepEqual(palette.children.map(b => b.text), ["Delay", "Reverb", "Chorus", "Rotary", "Phaser", "Flanger"]);
 assert.equal(palette.children.find(b => b.text === "Reverb").disabled, true);
 assert.equal(palette.children.find(b => b.text === "Reverb").draggable, false);
 context.renderPalette(); assert.equal(context.selectedModuleCategory, "time");

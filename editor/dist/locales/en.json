@@ -719,4 +719,7 @@
   "← Retour à l’éditeur": "← Back to the editor",
   "Le module INPUT demande le nouveau firmware avec entrée audio en direct.": "The INPUT module requires the new firmware with live audio input.",
   "Entrée micro du Modulox en direct (mono). Le signal reste actif sans note MIDI. Level règle le niveau ; utilise Stereo ou Pan avant un effet stéréo. L’enregistrement suspend temporairement cette entrée dans le graphe.": "Live microphone input from the Modulox (mono). Audio remains active without MIDI notes. Level adjusts the volume; use Stereo or Pan before a stereo effect. Recording temporarily suspends this input in the graph."
+,
+  "Phaser et Flanger demandent le nouveau firmware.": "Phaser and Flanger require the new firmware.",
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: internal sweep speed (100 = 1 Hz). Depth: sweep amount. Feedback: positive or negative feedback. Mix: dry/wet balance. Center sets the Phaser frequency; Delay sets the Flanger delay. Controls support MIDI Learn."
 }

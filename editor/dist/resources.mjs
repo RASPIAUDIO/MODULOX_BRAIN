@@ -5,6 +5,7 @@ export const ramReserve = 256 * KiB, internalReserve = 48 * KiB;
 export const cpuLimit = 85;
 export const effectMemory = {
   Delay: { bytes: 352800, largest: 176400 }, Chorus: { bytes: 8192, largest: 8192 },
+  Flanger: { bytes: 4096, largest: 4096 },
   Rotary: { bytes: 2048, largest: 2048 }, Reverb: { bytes: 99792, largest: 99792 },
 };
 const globalControls = new Set(["LFO", "MIDI", "Clock", "Arpeggiator"]);

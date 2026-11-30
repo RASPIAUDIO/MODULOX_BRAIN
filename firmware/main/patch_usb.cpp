@@ -182,6 +182,7 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
         !cJSON_AddBoolToObject(root.get(), "simpleEffects", true) ||
         !cJSON_AddBoolToObject(root.get(), "tb303", true) ||
         !cJSON_AddBoolToObject(root.get(), "audioInput", true) ||
+        !cJSON_AddBoolToObject(root.get(), "modulationEffects", true) ||
         !cJSON_AddNumberToObject(output, "inputChannels", 2) ||
         !cJSON_AddNumberToObject(root.get(), "maxPatches", max_patches) ||
         !cJSON_AddNumberToObject(root.get(), "maxBytes", max_patch_bytes) ||
@@ -199,7 +200,7 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
     CatalogWriter writer(response + header_space, sizeof(response) - header_space);
     for (const auto slot : {oscillator, filter, envelope, mixer, lfo, env1, midi, disto, delay, sampler, granulizer,
                              clock1, arp, sample_hold, random1, gain_offset, slew, noise, sub, vca, ring_mod, wavefolder,
-                             pan, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input}) {
+                             pan, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger}) {
         cJSON* type = cJSON_CreateObject();
         if (!cJSON_AddItemToArray(types, type)) {
             cJSON_Delete(type);

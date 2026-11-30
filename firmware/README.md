@@ -630,3 +630,28 @@ ne constitue pas une qualification électrique ni un essai exhaustif des deux
 modèles. Les tests automatiques ne font pas de flash ; commencer à faible
 niveau après vérification du montage. Une chute d’alimentation ne se corrige
 pas par une séquence de registres.
+
+## Phaser et Flanger (1.8.0-dev, local)
+
+Slots ajoutés 47 et 48, sans déplacement des slots existants. Les deux effets
+sont stéréo et partagés, traités une seule fois après la somme des voix, y
+compris en continu avec INPUT sans note MIDI. Limite : une instance de chaque.
+Le catalogue annonce `modulationEffects: true`. Réglages et plages : voir le
+README de l'éditeur ; MIDI Learn est disponible, aucun nouveau port CV.
+
+Phaser utilise six passe-tout du premier ordre par canal, fréquence balayée
+logarithmiquement, coefficient interpolé sur chaque bloc, feedback bipolaire
+borné. Flanger utilise deux lignes de 1 024 échantillons PCM16 avec interpolation
+fractionnaire, retard balayé et réinjection bipolaire. Les deux LFO sont déphasés
+L/R. La préparation alloue 4 096 octets pour Flanger ; aucune allocation ni
+fonction transcendante par échantillon. Phaser utilise seulement des états
+fixes. Les historiques sont invalidés au changement de patch. Le mélange et le
+feedback sont lissés sur un bloc. Pas de lookahead ni de bloc audio ajouté.
+
+La télémétrie `allocatedEffects` inclut Flanger ; l'éditeur tient compte de sa
+mémoire retenue. Aucune mesure CPU ESP32 n'est prétendue pour ces effets.
+
+Test hôte : `tests/run-modulation-effects-test.cmd` (bypass, séparation L/R,
+signal traité, extrêmes des réglages, réinjection ±90 %, extinction, graphe
+INPUT réel et remise à zéro). Test éditeur : `node --test
+editor/tests/modulation-effects.test.mjs`. L'écoute matérielle reste à valider.

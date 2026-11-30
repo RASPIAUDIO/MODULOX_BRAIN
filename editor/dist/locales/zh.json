@@ -719,4 +719,7 @@
   "← Retour à l’éditeur": "返回上一页",
   "Le module INPUT demande le nouveau firmware avec entrée audio en direct.": "INPUT 模块需要支持实时音频输入的新固件。",
   "Entrée micro du Modulox en direct (mono). Le signal reste actif sans note MIDI. Level règle le niveau ; utilise Stereo ou Pan avant un effet stéréo. L’enregistrement suspend temporairement cette entrée dans le graphe.": "Modulox 的实时麦克风输入（单声道），无需 MIDI 音符即可持续工作。Level 调节音量；连接立体声效果前，请使用 Stereo 或 Pan。录音时，图中的此输入会暂时停用。"
+,
+  "Phaser et Flanger demandent le nouveau firmware.": "Phaser 和 Flanger 需要新版固件。",
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate：内部扫频速度（100 = 1 Hz）。Depth：深度。Feedback：正或负反馈。Mix：干湿比。Center 设置 Phaser 的中心频率；Delay 设置 Flanger 的延迟。旋钮支持 MIDI Learn。"
 }

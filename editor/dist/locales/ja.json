@@ -719,4 +719,7 @@
   "← Retour à l’éditeur": "編集者へ戻る",
   "Le module INPUT demande le nouveau firmware avec entrée audio en direct.": "INPUT モジュールには、リアルタイム音声入力に対応した新しいファームウェアが必要です。",
   "Entrée micro du Modulox en direct (mono). Le signal reste actif sans note MIDI. Level règle le niveau ; utilise Stereo ou Pan avant un effet stéréo. L’enregistrement suspend temporairement cette entrée dans le graphe.": "Modulox のマイク音声をリアルタイムで入力します（モノラル）。MIDI ノートがなくても動作します。Level で音量を調整し、ステレオエフェクトの前には Stereo または Pan を接続してください。録音中はグラフ内のこの入力が一時停止します。"
+,
+  "Phaser et Flanger demandent le nouveau firmware.": "Phaser と Flanger には新しいファームウェアが必要です。",
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate：内部スイープ速度（100 = 1 Hz）。Depth：深さ。Feedback：正または負のフィードバック。Mix：原音とエフェクトの比率。Center は Phaser の中心周波数、Delay は Flanger の遅延を設定します。MIDI Learn に対応しています。"
 }
