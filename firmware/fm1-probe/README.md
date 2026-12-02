@@ -1,5 +1,7 @@
 # FM‑1 sur Modulox
 
+[Bilan de performance et commandes pour qualifier un nouveau modèle](PERFORMANCES.md)
+
 Le banc utilise le noyau [fm1-emu](https://github.com/joakimeriksson/fm1-emu) à la révision `364138f70a030d95d2003dbf16f5d191ffaffe01`. Il charge le paquet [Felucca 1.8.4](https://github.com/hugelton/Felucca/releases/tag/v1.8.4) d’origine et mesure l’horloge invitée, le temps hôte et les sorties LCD et PCM sur le même scénario d’appuis. Le paquet vérifié porte le SHA-256 `fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe`. Pour le test d’exécution sur le S3, il est reçu en PSRAM après le démarrage du banc.
 
 ## Reproduire le test
