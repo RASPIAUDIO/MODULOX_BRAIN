@@ -463,7 +463,7 @@
   "Octave": "八度音階",
   "Octave inférieure": "降低一个八度",
   "Octave supérieure": "升高一个八度",
-  "Octaves": "八度音階",
+  "Octaves": "八度",
   "Off": "关闭",
   "Offset": "偏移",
   "Omni": "萬能",
@@ -759,5 +759,8 @@
   "{0} diminuer": "减小 {0}",
   "{0} augmenter": "增大 {0}",
   "Phaser et Flanger demandent le nouveau firmware.": "Phaser 和 Flanger 需要新版固件。",
-  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate：内部扫频速度（100 = 1 Hz）。Depth：深度。Feedback：正或负反馈。Mix：干湿比。Center 设置 Phaser 的中心频率；Delay 设置 Flanger 的延迟。旋钮支持 MIDI Learn。"
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate：内部扫频速度（100 = 1 Hz）。Depth：深度。Feedback：正或负反馈。Mix：干湿比。Center 设置 Phaser 的中心频率；Delay 设置 Flanger 的延迟。旋钮支持 MIDI Learn。",
+  "Sorties audio": "音频输出",
+  "Volume du jack": "耳机插孔音量",
+  "Glisse ou fais défiler une molette.": "拖动旋钮或滚动鼠标滚轮。"
 }

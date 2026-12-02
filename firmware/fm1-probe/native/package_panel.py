@@ -11,7 +11,7 @@ parser.add_argument("image", type=Path)
 parser.add_argument("editor_dist", type=Path)
 args = parser.parse_args()
 image = args.image.read_bytes()
-version = "1.7.0-felucca.2"
+version = "1.7.0-felucca.3"
 if (
     not 288 <= len(image) <= 0x180000
     or image[0] != 0xE9

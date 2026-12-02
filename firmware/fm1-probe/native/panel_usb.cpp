@@ -57,9 +57,9 @@ void info()
     for (unsigned i = 0; i < 32; ++i) std::snprintf(digest + 2 * i, 3, "%02x", app->app_elf_sha256[i]);
     const int size = std::snprintf(json, sizeof json,
         "{\"version\":\"%s\",\"buildId\":\"%s\",\"mode\":\"felucca\",\"model\":\"modulox-brain-s3-32m16m\","
-        "\"ready\":%s,\"pendingVerify\":%s,\"blocks\":%u,\"peak\":%u,\"i2sErrors\":%u,\"underruns\":%u}",
+        "\"ready\":%s,\"pendingVerify\":%s,\"blocks\":%u,\"peak\":%u,\"i2sErrors\":%u,\"underruns\":%u,\"jackLevel\":%d}",
         app->version, digest, ready.load() ? "true" : "false", pending ? "true" : "false",
-        audio_blocks.load(), audio_peak.load(), unsigned(hw_audio_errors()), unsigned(hw_audio_underruns()));
+        audio_blocks.load(), audio_peak.load(), unsigned(hw_audio_errors()), unsigned(hw_audio_underruns()), hw_jack_level());
     body(json, size);
 }
 
@@ -88,6 +88,7 @@ bool valid(FeluccaEvent e)
     case 'N': return e.a >= 0 && e.a < 27 && (e.b == 0 || e.b == 1) && e.c == 0;
     case 'E': return e.a >= 0 && e.a < 7 && e.b >= -32 && e.b <= 32 && e.c == 0;
     case 'V': return e.a >= 0 && e.a <= 1023 && e.b == 0 && e.c == 0;
+    case 'J': return e.a >= 0 && e.a <= FELUCCA_JACK_MAX && e.b == 0 && e.c == 0;
     case 'S': return e.a >= 0 && e.a <= 3 && e.b >= -60 && e.b <= 0 && e.c == 0;
     case 'M': return (e.a >= 0x80 && e.a <= 0xef && e.b >= 0 && e.b <= 127 && e.c >= 0 && e.c <= 127) ||
         ((e.a == 0xf8 || e.a == 0xfa || e.a == 0xfb || e.a == 0xfc) && e.b == 0 && e.c == 0);

@@ -34,8 +34,12 @@ typedef struct {
     char kind;
     int a, b, c;
 } FeluccaEvent;
+#define FELUCCA_JACK_DEFAULT 65
+#define FELUCCA_JACK_MAX 90
 int hw_next_event(FeluccaEvent *event);
 void hw_set_speaker(unsigned output, int db);
+void hw_set_jack(unsigned percent);
+int hw_jack_level(void);
 void hw_panel_ready(void);
 void hw_audio_meter(unsigned peak);
 #endif

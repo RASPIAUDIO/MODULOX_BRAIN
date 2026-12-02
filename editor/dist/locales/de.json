@@ -759,5 +759,8 @@
   "{0} diminuer": "{0} verringern",
   "{0} augmenter": "{0} erhöhen",
   "Phaser et Flanger demandent le nouveau firmware.": "Phaser und Flanger benötigen die neue Firmware.",
-  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: Geschwindigkeit des internen Sweeps (100 = 1 Hz). Depth: Tiefe. Feedback: positive oder negative Rückkopplung. Mix: Verhältnis von Original und Effekt. Center regelt die Phaser-Frequenz; Delay die Flanger-Verzögerung. Regler unterstützen MIDI Learn."
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: Geschwindigkeit des internen Sweeps (100 = 1 Hz). Depth: Tiefe. Feedback: positive oder negative Rückkopplung. Mix: Verhältnis von Original und Effekt. Center regelt die Phaser-Frequenz; Delay die Flanger-Verzögerung. Regler unterstützen MIDI Learn.",
+  "Sorties audio": "Audioausgänge",
+  "Volume du jack": "Klinkenlautstärke",
+  "Glisse ou fais défiler une molette.": "Ziehe einen Regler oder verwende das Mausrad."
 }

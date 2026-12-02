@@ -29,6 +29,7 @@ function render() {
   $("return").hidden = device?.mode !== "felucca";
   $("return").disabled = busy;
   $("panel").disabled = busy || device?.mode !== "felucca" || !device.ready;
+  $("jack-controls").hidden = !Number.isInteger(device?.jackLevel);
 }
 
 async function action(work) {
@@ -77,6 +78,10 @@ async function connect(selected) {
       if (device.pendingVerify) throw new Error(tr("Le démarrage de Felucca reste à confirmer."));
     }
     needsFelucca = false;
+    if (device.jackLevel >= 0) {
+      $("jack").value = device.jackLevel;
+      $("jack-pct").value = device.jackLevel + " %";
+    }
     screen = { frame: ctx.createImageData(spec.width, spec.height), since: 0, first: 0, anchor: 0, changed: false };
     status(tr("Felucca connecté · son sur le Modulox"));
     scheduleScreen();
@@ -253,36 +258,118 @@ function addButton(container, id, label, sharp = false) {
 }
 
 const labels = ["FX", "SCL", "ENV", "LFO", "EDIT", "GLO", "HOME", "SAVE", "ARP", "SEQ", "PLAY", "REC", "OCT−", "OCT+"];
-for (const index of [12, 13, ...Array.from({ length: 12 }, (_, i) => i)]) {
-  addButton($("buttons"), "K" + index, labels[index]);
+for (const [index, label] of labels.entries()) {
+  addButton($(index < 12 ? "buttons" : "octave"), "K" + index, label);
 }
 
 const pitchNames = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
+let naturals = 0;
 for (let key = 0; key < 27; key++) {
   const note = 53 + key;
   const pitch = pitchNames[note % 12];
-  addButton($("keys"), "N" + key, pitch + (Math.floor(note / 12) - 1), pitch.includes("♯"));
+  const sharp = pitch.includes("♯");
+  const id = "N" + key;
+  addButton($("keys"), id, pitch + (Math.floor(note / 12) - 1), sharp);
+  const button = keys.get(id);
+  button.style.gridRow = sharp ? 1 : 2;
+  button.style.gridColumn = (sharp ? 2 * naturals : 2 * naturals++ + 1) + " / span 2";
 }
 
-const encoderLabels = ["Select", "Algorithm", "Presets", "Knob 1", "Knob 2", "Knob 3", "Knob 4"];
-for (const index of [0, 2, 1, 3, 4, 5, 6]) {
+function addDial(container, label, step, moveTo) {
   const control = document.createElement("div");
-  control.className = "felucca-encoder";
-  const label = document.createElement("span");
-  label.textContent = encoderLabels[index];
-  control.append(label);
-  for (const step of [-1, 1]) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.textContent = step < 0 ? "−" : "+";
-    button.setAttribute("aria-label", step < 0 ? tr("{0} diminuer", label.textContent) : tr("{0} augmenter", label.textContent));
-    button.onclick = () => send("E", index, step);
-    control.append(button);
+  control.className = "felucca-dial-control";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = "felucca-dial";
+  button.setAttribute("aria-label", label);
+  button.title = label;
+  if (moveTo) {
+    button.setAttribute("role", "slider");
+    button.setAttribute("aria-valuemin", "0");
+    button.setAttribute("aria-valuemax", "1023");
   }
-  target("E" + index, label.textContent);
-  $("encoders").append(control);
+  let drag;
+  button.onpointerdown = event => {
+    if (event.button !== 0 || drag || button.matches(":disabled")) return;
+    event.preventDefault();
+    button.focus({ preventScroll: true });
+    button.setPointerCapture(event.pointerId);
+    drag = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false };
+  };
+  button.onpointermove = event => {
+    if (drag?.id !== event.pointerId) return;
+    const distance = event.clientX - drag.x + drag.y - event.clientY;
+    const detents = Math.max(-32, Math.min(32, Math.trunc(distance / 8)));
+    if (!detents) return;
+    drag.x = event.clientX;
+    drag.y = event.clientY;
+    drag.moved = true;
+    step(detents);
+  };
+  button.onpointerup = event => {
+    if (drag?.id !== event.pointerId) return;
+    const tap = !drag.moved;
+    drag = undefined;
+    if (tap) {
+      const bounds = button.getBoundingClientRect();
+      step(event.clientX < bounds.left + bounds.width / 2 ? -1 : 1);
+    }
+  };
+  button.onpointercancel = button.onlostpointercapture = () => { drag = undefined; };
+  button.addEventListener("wheel", event => {
+    if (!event.deltaY || button.matches(":disabled")) return;
+    event.preventDefault();
+    step(-Math.sign(event.deltaY));
+  }, { passive: false });
+  button.onkeydown = event => {
+    const key = event.key;
+    const steps = { ArrowRight: 1, ArrowUp: 1, ArrowLeft: -1, ArrowDown: -1, PageUp: 4, PageDown: -4 };
+    if (Object.hasOwn(steps, key)) {
+      event.preventDefault();
+      step(steps[key]);
+    } else if (moveTo && (key === "Home" || key === "End")) {
+      event.preventDefault();
+      moveTo(key === "Home" ? 0 : 1023);
+    }
+  };
+  button.onclick = event => { if (!moveTo && event.detail === 0) step(event.shiftKey ? -1 : 1); };
+  control.append(caption, button);
+  container.append(control);
+  return button;
 }
+
+let master = 576;
+const masterDial = addDial($("left-dials"), "Master", steps => setMaster(master + steps * 16), setMaster);
+function paintMaster() {
+  masterDial.style.setProperty("--turn", (-135 + master * 270 / 1023) + "deg");
+  masterDial.setAttribute("aria-valuenow", master);
+  masterDial.setAttribute("aria-valuetext", Math.round(master * 100 / 1023) + " %");
+}
+function setMaster(value) {
+  master = Math.max(0, Math.min(1023, value));
+  paintMaster();
+  send("V", master);
+}
+paintMaster();
 target("V0", "Master");
+
+const encoderLabels = ["Select", "Algorithm", "Presets", "Knob 1", "Knob 2", "Knob 3", "Knob 4"];
+const encoders = new Map();
+function turnEncoder(index, steps) {
+  const encoder = encoders.get(index);
+  if (!encoder || !steps) return;
+  encoder.angle = (encoder.angle + steps * 15) % 360;
+  encoder.dial.style.setProperty("--turn", encoder.angle + "deg");
+  send("E", index, steps);
+}
+for (const index of [0, 2, 1, 3, 4, 5, 6]) {
+  const label = encoderLabels[index];
+  const dial = addDial($(index < 3 ? "left-dials" : "right-dials"), label, steps => turnEncoder(index, steps));
+  encoders.set(index, { dial, angle: 0 });
+  target("E" + index, label);
+}
 
 const piano = ["KeyA", "KeyW", "KeyS", "KeyE", "KeyD", "KeyF", "KeyT", "KeyG", "KeyY", "KeyH", "KeyU", "KeyJ", "KeyK"];
 window.addEventListener("keydown", event => {
@@ -302,7 +389,8 @@ $("hold").onclick = () => {
   if (!hold) for (const id of [...activeKeys.keys()]) setKey(id, "hold", false);
 };
 $("release").onclick = releaseAll;
-$("master").oninput = () => send("V", Number($("master").value));
+$("jack").oninput = () => { $("jack-pct").value = $("jack").value + " %"; };
+$("jack").onchange = () => send("J", Number($("jack").value));
 function setSpeaker() {
   send("S", Number($("speaker").value), Number($("speaker-level").value));
 }
@@ -346,14 +434,12 @@ function midiEvent({ data }) {
     const down = rawType !== 0x80 && (type === 0xb0 ? value >= 64 : value > 0);
     setKey(assignment, "midi", down);
   } else if (kind === "V") {
-    const master = Math.round(value * 1023 / 127);
-    $("master").value = master;
-    send("V", master);
+    setMaster(Math.round(value * 1023 / 127));
   } else if (type === 0xb0) {
     const previous = mappedEncoders.get(assignment);
     mappedEncoders.set(assignment, value);
-    if (previous !== undefined && value !== previous) send("E", index, Math.sign(value - previous));
-  } else if (rawType === 0x90 && value > 0) send("E", index, 1);
+    if (previous !== undefined && value !== previous) turnEncoder(index, Math.sign(value - previous));
+  } else if (rawType === 0x90 && value > 0) turnEncoder(index, 1);
 }
 
 function attachMidi() {

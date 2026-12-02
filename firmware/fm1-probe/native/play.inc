@@ -71,6 +71,7 @@ static void panel_input(uint32_t now)
         case 'N': press_key(&remote_keys, key_started, input.a, input.b, now); break;
         case 'E': encoder_steps[panel.enc[input.a]] += input.b * panel.dir[input.a]; break;
         case 'V': m5_master = input.a; break;
+        case 'J': hw_set_jack(input.a); break;
         case 'S': hw_set_speaker(input.a, input.b); break;
         case 'M':
             hw_lock();

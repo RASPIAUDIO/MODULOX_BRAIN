@@ -463,7 +463,7 @@
   "Octave": "Ottava",
   "Octave inférieure": "Abbassa di un’ottava",
   "Octave supérieure": "Alza di un’ottava",
-  "Octaves": "Otte",
+  "Octaves": "Ottave",
   "Off": "Off",
   "Offset": "Offset",
   "Omni": "Omni",
@@ -759,5 +759,8 @@
   "{0} diminuer": "Diminuisci {0}",
   "{0} augmenter": "Aumenta {0}",
   "Phaser et Flanger demandent le nouveau firmware.": "Phaser e Flanger richiedono il nuovo firmware.",
-  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: velocità della modulazione interna (100 = 1 Hz). Depth: profondità. Feedback: retroazione positiva o negativa. Mix: bilanciamento originale/effetto. Center regola la frequenza del Phaser; Delay il ritardo del Flanger. Controlli compatibili con MIDI Learn."
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: velocità della modulazione interna (100 = 1 Hz). Depth: profondità. Feedback: retroazione positiva o negativa. Mix: bilanciamento originale/effetto. Center regola la frequenza del Phaser; Delay il ritardo del Flanger. Controlli compatibili con MIDI Learn.",
+  "Sorties audio": "Uscite audio",
+  "Volume du jack": "Volume del jack",
+  "Glisse ou fais défiler une molette.": "Trascina una manopola o usa la rotella del mouse."
 }

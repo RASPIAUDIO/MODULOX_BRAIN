@@ -137,14 +137,14 @@ void stop_speaker()
     queue_speaker_request();
 }
 
-void set_headphone_volume(unsigned percent)
+bool set_headphone_volume(unsigned percent)
 {
     if (!headphone_codec) {
-        return;
+        return false;
     }
     // 1–100 covers -73 to 0 dB. At 77 the register is 0x68 (-17 dB).
     const uint16_t gain = percent ? 0x30 + (percent - 1) * 73 / 99 : 0;
-    if (gain == applied_headphone_gain) return;
+    if (gain == applied_headphone_gain) return true;
 
     esp_err_t result = try_write_register(headphone_codec, 0x02, gain);
     if (result == ESP_OK) result = try_write_register(headphone_codec, 0x03, 0x100 | gain);
@@ -154,6 +154,7 @@ void set_headphone_volume(unsigned percent)
         applied_headphone_gain = -1;
         ESP_LOGW("codec", "Cannot set headphone volume: %s", esp_err_to_name(result));
     }
+    return result == ESP_OK;
 }
 
 void start_headphone_codec()

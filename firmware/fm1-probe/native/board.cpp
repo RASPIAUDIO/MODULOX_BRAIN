@@ -37,6 +37,9 @@ esp_timer_handle_t deadline;
 i2s_chan_handle_t audio;
 std::atomic<uint32_t> underruns{0};
 std::atomic<uint32_t> write_errors;
+#ifdef FELUCCA_WEB_PANEL
+std::atomic<int> jack_level{-1};
+#endif
 uint16_t* screen;
 void (*audio_entry)();
 uint32_t x0, y0, x1, y1;
@@ -59,8 +62,10 @@ bool IRAM_ATTR on_tx_overflow(i2s_chan_handle_t, i2s_event_data_t*, void*)
 void sound_init()
 {
     start_headphone_codec();
+#ifdef FELUCCA_WEB_PANEL
+    hw_set_jack(FELUCCA_JACK_DEFAULT);
+#else
     set_headphone_volume(50);
-#ifndef FELUCCA_WEB_PANEL
     const auto speaker = speaker_controls();
     speaker.set(1, -32);
     speaker.set(0, unsigned(SpeakerOutput::stereo));
@@ -95,6 +100,14 @@ void input_init()
 bool firmware_update_active() { return false; }
 
 #ifdef FELUCCA_WEB_PANEL
+extern "C" void hw_set_jack(unsigned percent)
+{
+    const unsigned bounded = std::min(percent, unsigned(FELUCCA_JACK_MAX));
+    jack_level.store(set_headphone_volume(bounded) ? int(bounded) : -1);
+}
+
+extern "C" int hw_jack_level() { return jack_level.load(); }
+
 extern "C" void hw_set_speaker(unsigned output, int db)
 {
     if (!output) {

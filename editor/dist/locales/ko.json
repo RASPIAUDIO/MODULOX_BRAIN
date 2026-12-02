@@ -759,5 +759,8 @@
   "{0} diminuer": "{0} 줄이기",
   "{0} augmenter": "{0} 늘리기",
   "Phaser et Flanger demandent le nouveau firmware.": "Phaser와 Flanger에는 새 펌웨어가 필요합니다.",
-  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: 내부 스윕 속도(100 = 1 Hz). Depth: 깊이. Feedback: 양수 또는 음수 피드백. Mix: 원음과 효과음의 비율. Center는 Phaser 주파수, Delay는 Flanger 지연을 설정합니다. MIDI Learn을 지원합니다."
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: 내부 스윕 속도(100 = 1 Hz). Depth: 깊이. Feedback: 양수 또는 음수 피드백. Mix: 원음과 효과음의 비율. Center는 Phaser 주파수, Delay는 Flanger 지연을 설정합니다. MIDI Learn을 지원합니다.",
+  "Sorties audio": "오디오 출력",
+  "Volume du jack": "헤드폰 잭 볼륨",
+  "Glisse ou fais défiler une molette.": "노브를 드래그하거나 마우스 휠을 사용하세요."
 }
