@@ -271,8 +271,13 @@ fn atomic_write(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
 }
 
 pub fn boot(package: &[u8]) -> Result<Machine, String> {
+    boot_at_mhz(package, Options::default().mhz)
+}
+
+pub fn boot_at_mhz(package: &[u8], mhz: u64) -> Result<Machine, String> {
     let options = Options {
         jit: true,
+        mhz,
         ..Options::default()
     };
     let machine = Machine::from_package(package, None, &options)?;

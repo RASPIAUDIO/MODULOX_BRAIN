@@ -84,7 +84,7 @@ extern "C" void app_main()
     alarm.callback = return_to_brain;
     alarm.name = "fm1_probe_rollback";
     ESP_ERROR_CHECK(esp_timer_create(&alarm, &deadline));
-    ESP_ERROR_CHECK(esp_timer_start_once(deadline, 115000000));
+    ESP_ERROR_CHECK(esp_timer_start_once(deadline, (FM1_PROBE_SECONDS + 35ULL) * 1000000));
 
     uint32_t flash = 0;
     if (esp_flash_get_size(nullptr, &flash) != ESP_OK || flash != 32 * 1024 * 1024 ||
@@ -106,7 +106,9 @@ extern "C" void app_main()
     }
     printf("FM1 probe slot=%s PSRAM=%u package_bytes=%u\n", running->label,
            unsigned(esp_psram_get_size()), unsigned(package_size));
-    const int result = modulox_fm1_probe(package, package_size, 80, draw_guest_frame);
+    printf("FM1 probe budget_s=%u\n", unsigned(FM1_PROBE_SECONDS));
+    fflush(stdout);
+    const int result = modulox_fm1_probe(package, package_size, FM1_PROBE_SECONDS, draw_guest_frame);
     heap_caps_free(package);
     printf("FM1 probe result=%d min_internal=%u min_psram=%u min_stack_bytes=%u\n", result,
            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),

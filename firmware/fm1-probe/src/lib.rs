@@ -2,7 +2,6 @@ use fm1_soc::machine::{Machine, Options};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-const CLOCK_MHZ: u64 = 240;
 const CHECKPOINTS_MS: &[u64] = &[100, 250, 600, 1000, 1750, 2300, 2700, 3900, 4500];
 const PANEL_SCRIPT: &str = "1750:21,2300:21^,2700:21,2700:25,2700:28,3900:21^,3900:25^,3900:28^";
 const WORK_SIZE: u32 = 4096;
@@ -39,18 +38,26 @@ pub fn run(
     jit: bool,
 ) -> Result<(), String> {
     let started = Instant::now();
+    let mhz: u64 = option_env!("FM1_PROBE_MHZ")
+        .unwrap_or("240")
+        .parse()
+        .map_err(|_| "Invalid FM1_PROBE_MHZ")?;
+    if !(60..=240).contains(&mhz) {
+        return Err("FM1_PROBE_MHZ must be between 60 and 240".into());
+    }
     let options = Options {
         jit,
+        mhz,
         ..Options::default()
     };
     let mut machine = Machine::from_package(package, None, &options)?;
     fm1_soc::script::queue(&mut machine.soc, PANEL_SCRIPT);
     let mut shown = 0;
     let engine = if jit { "native JIT" } else { "interpreter" };
-    println!("FM1 probe start, guest clock 240 MHz, {engine}");
+    println!("FM1 probe start, guest clock {mhz} MHz, {engine}");
     io::stdout().flush().map_err(|error| error.to_string())?;
     for stop_ms in CHECKPOINTS_MS {
-        let target = stop_ms * CLOCK_MHZ * 1000;
+        let target = machine.soc.periph.cycle_of_ms(*stop_ms);
         let begin_us = started.elapsed().as_micros();
         let mut audio = Audio::default();
         let mut longest_run_us = 0;
@@ -58,8 +65,8 @@ pub fn run(
             if started.elapsed() > limit {
                 let elapsed = started.elapsed().as_micros();
                 return Err(format!(
-                    "host time limit at guest_cycles={} host_us={elapsed}",
-                    machine.soc.periph.cycles
+                    "host time limit at guest_cycles={} host_us={elapsed} partial_to_ms={stop_ms} frames={} peak_l={} peak_r={} different={} pcm_hash={:08x}",
+                    machine.soc.periph.cycles, audio.frames, audio.left, audio.right, audio.different, audio.hash
                 ));
             }
             let before = started.elapsed().as_micros();

@@ -94,6 +94,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
     with_console = False
     result = None
     stream_started = False
+    budget_seen = False
     while time.monotonic() < deadline:
         ports = [port for port in enumerated_ports() if port.vid == ESPRESSIF]
         consoles = [port.device for port in ports if port.pid == PROBE_CONSOLE
@@ -110,6 +111,11 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                         line = console.readline()
                         if line:
                             print(line.decode("utf-8", "replace").rstrip(), flush=True)
+                            if package and not budget_seen and line.startswith(b"FM1 probe budget_s="):
+                                seconds = line.strip().split(b"=", 1)[1]
+                                if seconds.isdigit() and 1 <= int(seconds) <= 1800:
+                                    deadline = max(deadline, time.monotonic() + int(seconds) + 60)
+                                    budget_seen = True
                             if line.startswith(b"FM1 probe result="):
                                 result = int(line.split(b"=", 1)[1].split()[0])
                             if stream and line.strip() == b"FM1 link ready":

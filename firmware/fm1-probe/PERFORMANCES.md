@@ -26,6 +26,34 @@ Un premier changement du décodeur embarqué réduit la liste de classes à vér
 
 Le relevé avec le cache agrandi comptait 3 173 blocs, 21 097 micro-opérations et zéro purge. Le second cœur invité était encore à l’arrêt. La compilation `s` est retenue pour le banc. Elle a atteint 600 ms invités en 75,50 s, avec les mêmes empreintes PCM et LCD que la référence PC jusqu’à ce point, et un minimum de 5,45 Mio de PSRAM libre. Le démarrage mesuré demande encore environ 127 fois le temps invité. Le retour au build Brain d’origine a été vérifié après les deux essais OTA.
 
+### Où passent les 80 secondes sur le S3
+
+Sur la même carte, un build de diagnostic a chronométré les appels avec `esp_timer_get_time()`. Il a atteint 600 ms invités en 75,54 s, contre 75,50 s sans instrumentation. Les trois points de contrôle ont conservé les cycles et les empreintes LCD et PCM de la référence. Pour reproduire la mesure, définir `FM1_PROFILE=1` lors de la compilation avec `compact/build.sh`, puis lancer l’essai OTA de 80 s.
+
+| Fonction chronométrée | Appels en 80 s | Temps cumulé |
+|---|---:|---:|
+| Boucle du premier cœur invité (`run_blocks`) | 12 549 | 78,52 s |
+| Construction des blocs (`build_block`) | 5 072 | 4,57 s |
+| Décodage (`decode_any`) | 35 008 | 2,58 s |
+| Détection des boucles d’attente (`probe_loop`) | 60 | 1,46 s |
+
+Les appels sont imbriqués. Même si on attribue la totalité des trois dernières lignes à des périodes distinctes, au moins 69,9 s restent dans la boucle du cœur en dehors de ces opérations. Supprimer tout le coût mesuré du décodage économiserait au plus 3,2 % des 80 s sur ce démarrage. Ce profil inclut les accès mémoire et les périphériques servis par la boucle. Il ne donne pas une mesure isolée du coût de chaque instruction.
+
+### Première note calculée directement sur le Brain
+
+Sur l’ESP32-S3 32/16, Felucca 1.8.4 a exécuté le scénario depuis le paquet d’origine. Le Pi a transmis le fichier et recueilli les journaux. Le S3 a calculé les pixels et les échantillons stéréo.
+
+| Point du scénario, horloge FM‑1 à 240 MHz | Temps réel depuis le début | Résultat calculé sur le S3 |
+|---|---:|---|
+| 1 s invitée | 202,46 s | Écran `d069881f`, silence conforme à la référence |
+| Appui C4 à 1,75 s | 444,09 s | Début de l’intervalle de la note |
+| Relâchement à 2,30 s | 624,90 s | 24 192 trames, crêtes gauche et droite 6 525, PCM `3c469467` |
+| Début de l’accord à 2,70 s | 757,24 s | 17 664 trames de relâchement, PCM `1e152b9b` |
+
+Les sept points atteints ont les mêmes cycles, trames, crêtes et empreintes LCD et PCM que sur ordinateur. La note seule a demandé 180,81 s pour 550 ms musicales, soit environ 329 fois le temps disponible. À la limite de 900 s, le S3 était à 3,141 s invitées, pendant l’accord, avec au minimum 4,83 Mio de PSRAM libre. Brain est revenu sur son build confirmé. La comparaison porte sur les échantillons calculés avant le DAC.
+
+### Banc avec coprocesseur
+
 Le Pi 5 a piloté la dalle, le jack audio et le haut-parleur du vrai Brain en USB. Felucca a tourné 125 s lors de l’essai de démarrage automatique, avec une fin de flux vérifiée et zéro trame manquante. Ce montage valide la séparation entre le moteur d’émulation et les périphériques du Modulox. Le mode autonome dans le boîtier reste à valider. Les essais ont rétabli le build Brain `1.7.0-dev.1` d’origine. La validation physique des jacks MIDI et du modèle 16/8 reste à faire.
 
 ## Mesurer un nouveau modèle
@@ -46,3 +74,7 @@ Le test injecte les notes en logiciel. Garder les sorties complètes avec le mod
 | `FM-1_015.fwsc` | `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a` |
 
 Le résultat du banc donne la capacité de calcul sur un scénario précis. La validation suivante relie le nouvel hôte au Modulox en USB. Elle vérifie le son et l’écran pendant une session de jeu, avec `missing_frames=0`, `i2s_errors=0`, correspondance des empreintes et retour au Brain d’origine. Si le nouveau modèle utilise un autre microcontrôleur, le portage embarqué du décodeur est dans `compact/`. Adopter les paramètres de mémoire et de carte du modèle avant tout essai OTA. [Commandes de compilation et de validation matérielle](README.md)
+
+Le banc accepte aussi une horloge FM‑1 de 60 à 240 MHz, par exemple `--polyphony 120`. Le champ `starved_halves` compte, pour chaque phase, les demi-tampons que le firmware invité semble avoir manqué de remplir. Le temps hôte et les ruptures du flux physique se mesurent séparément.
+
+Sur le Pi 5, le V15 a pris 2,385 s à 240 MHz et 1,994 s à 120 MHz pour deux secondes d’accord, avec le même PCM et zéro demi-tampon manqué. À 100 MHz, il a pris 1,937 s avec un demi-tampon manqué et un PCM différent. Felucca à 60 MHz a pris 0,480 s avec zéro demi-tampon manqué pendant l’accord et un PCM différent de celui à 240 MHz. À horloge identique, les 84 points mesurés sur PC et Pi concordent pour les cycles, le LCD, les trames, les crêtes, le PCM et les demi-tampons.

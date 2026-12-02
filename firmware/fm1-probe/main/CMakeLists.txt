@@ -10,6 +10,7 @@ idf_component_register(
                   pthread vfs esp_driver_usb_serial_jtag spi_flash mbedtls esp_driver_i2s esp_driver_i2c esp_driver_uart json
 )
 if(NOT FM1_LINK_PROBE)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FM1_PROBE_SECONDS=${FM1_PROBE_SECONDS})
     add_prebuilt_library(fm1_probe_rust "${FM1_PROBE_ARCHIVE}" PRIV_REQUIRES pthread vfs)
     target_link_libraries(${COMPONENT_LIB} PRIVATE fm1_probe_rust)
 endif()
