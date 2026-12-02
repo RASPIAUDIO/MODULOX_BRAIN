@@ -1,0 +1,17 @@
+[package]
+name = "modulox-fm1-probe"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[lib]
+path = "src/lib.rs"
+crate-type = ["rlib", "staticlib"]
+
+[dependencies]
+fm1-soc = { git = "https://github.com/joakimeriksson/fm1-emu.git", rev = "364138f70a030d95d2003dbf16f5d191ffaffe01" }
+
+[profile.release]
+opt-level = 3
+lto = true
+panic = "abort"

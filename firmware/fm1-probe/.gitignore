@@ -1,0 +1,5 @@
+/target/
+/build/
+/sdkconfig
+/sdkconfig.old
+/__pycache__/

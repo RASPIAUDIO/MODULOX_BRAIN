@@ -17,6 +17,7 @@ bool mirror_available();
 // RGB565 in LCD byte order. A zero revision requests every band.
 unsigned read_mirror(uint32_t since, unsigned first_band, std::span<char> output);
 void init();
+void bitmap(int x, int y, int w, int h, const uint16_t* rgb565, bool inverted);
 void text(int x, int y, int w, int h, std::string_view label, int scale,
           uint16_t foreground, uint16_t background, TextStyle style = TextStyle::flat);
 void heading(std::string_view label);

@@ -164,6 +164,18 @@ void init()
     ESP_ERROR_CHECK(gpio_set_level(backlight, 0));
 }
 
+void bitmap(int x, int y, int w, int h, const uint16_t* rgb565, bool inverted)
+{
+    for (int top = 0; top < h; top += stripe_height) {
+        const int lines = std::min(stripe_height, h - top);
+        for (int i = 0; i < lines * w; ++i) {
+            const uint16_t color = rgb565[top * w + i];
+            pixels[i] = __builtin_bswap16(inverted ? uint16_t(~color) : color);
+        }
+        transfer_stripe(x, y + top, w, lines);
+    }
+}
+
 void text(int x, int y, int w, int h, std::string_view label, int scale,
           uint16_t foreground, uint16_t background, TextStyle style)
 {
