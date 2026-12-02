@@ -33,6 +33,7 @@ module = isa / "src/lib.rs"
 source = module.read_text()
 source = source.replace("pub use generated_isa::ISA;", "")
 source = source.replace("generated_isa::ISA", "generated_isa::isa()")
+source = source.replace("for e in generated_isa::isa() {", "for e in generated_isa::candidates(win as u8) {", 1)
 module.write_text(source)
 with (isa / "Cargo.toml").open("a") as out:
     out.write('\n[dependencies]\nminiz_oxide = "=0.8.9"\n')

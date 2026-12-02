@@ -15,7 +15,7 @@ Pour la référence sur ordinateur, exécuter `cargo run --release --locked --ma
 
 ## Contrôle d’équivalence
 
-Le compactage conserve les masques, la priorité et les opérandes de chaque instruction. Il écarte les échantillons de décodage pour lesquels aucun autre masque ne peut correspondre. Sur ordinateur, les deux variantes ont donné les mêmes cycles invités, empreintes LCD, volumes et empreintes PCM aux neuf points de contrôle de Felucca 1.8.4.
+Le compactage conserve les masques, la priorité et les opérandes de chaque instruction. Il écarte les échantillons de décodage pour lesquels aucun autre masque ne peut correspondre. Le décodeur compact utilise aussi le premier octet pour sélectionner les classes candidates, dans l’ordre du décodeur de référence. Sur ordinateur, les deux variantes ont donné les mêmes cycles invités, empreintes LCD, volumes et empreintes PCM aux neuf points de contrôle de Felucca 1.8.4.
 
 ## Mesure sur le Modulox du 2 décembre 2026
 
@@ -29,6 +29,8 @@ Le compactage conserve les masques, la priorité et les opérandes de chaque ins
 | Retour OTA | Brain `1.7.0-dev.1`, même identifiant de build, slot `ota_0` confirmé |
 
 Le délai de mesure a été atteint pendant le démarrage du firmware invité, avant la première note et avant le premier menu visible. Le temps hôte sur cet intervalle est environ 437 fois le temps invité. Le slot d’essai est invalidé au retour. Le résultat mesure le portage interprété à cache borné de cette révision. La latence de jeu, le séquenceur et les sorties physiques du FM‑1 restent à mesurer.
+
+Avec le décodeur indexé, le même boîtier a atteint le point de contrôle de 100 ms en 40,71 s, puis celui de 250 ms en 64,89 s, avec les mêmes empreintes que le PC. À la limite de 80,00 s, il avait exécuté 112 924 029 cycles invités, soit 470,52 ms à 240 MHz. Le banc a mesuré un minimum de 5,75 Mio de PSRAM libre et a vérifié le retour au même Brain.
 
 ## Exécution sur Raspberry Pi 5
 

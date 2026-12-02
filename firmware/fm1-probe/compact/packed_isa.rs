@@ -65,16 +65,43 @@ impl Reader {
     }
 }
 
-pub fn isa() -> &'static [IsaEntry] {
-    static TABLE: OnceLock<&'static [IsaEntry]> = OnceLock::new();
+struct Table {
+    entries: &'static [IsaEntry],
+    offsets: [usize; 257],
+    indices: Vec<u16>,
+}
+
+fn table() -> &'static Table {
+    static TABLE: OnceLock<Table> = OnceLock::new();
     TABLE.get_or_init(|| {
         let packed = include_bytes!("isa.zlib");
         let data = miniz_oxide::inflate::decompress_to_vec_zlib_with_limit(packed, 1024 * 1024)
             .expect("compiled-in pi32v2 table");
         let mut reader = Reader(Box::leak(data.into_boxed_slice()));
         let entries = usize::from(reader.word());
-        let table = reader.list(entries, Reader::entry);
+        let entries = reader.list(entries, Reader::entry);
         assert!(reader.0.is_empty());
-        table
+        let mut offsets = [0; 257];
+        let mut indices = Vec::new();
+        for byte in 0..=u8::MAX {
+            indices.extend(entries.iter().enumerate().filter_map(|(index, entry)| {
+                ((byte & entry.mask as u8) == entry.match_ as u8).then_some(index as u16)
+            }));
+            offsets[usize::from(byte) + 1] = indices.len();
+        }
+        Table { entries, offsets, indices }
     })
+}
+
+pub fn isa() -> &'static [IsaEntry] {
+    table().entries
+}
+
+pub fn candidates(first_byte: u8) -> impl Iterator<Item = &'static IsaEntry> {
+    let table = table();
+    let byte = usize::from(first_byte);
+    // Keep source order so the full mask and observed-encoding tiebreak are unchanged.
+    table.indices[table.offsets[byte]..table.offsets[byte + 1]]
+        .iter()
+        .map(|&index| &table.entries[usize::from(index)])
 }
