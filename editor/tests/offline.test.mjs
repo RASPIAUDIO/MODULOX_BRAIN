@@ -68,6 +68,11 @@ try {
   }
   const head = await request("/app.mjs", { method: "HEAD" }); assert.equal(head.bytes.length, 0); assert.ok(Number(head.headers["content-length"]) > 0);
   const factoryModule = await request("/factory-bank.mjs"); assert.equal(factoryModule.status, 200); assert.match(factoryModule.headers["content-type"], /javascript/);
+  const felucca = await request("/felucca.html");
+  assert.equal(felucca.status, 200);
+  assert.match(felucca.bytes.toString(), /Installer Felucca/);
+  const feluccaManifest = await (await request("/firmware/s3-32m16m/felucca.json")).json();
+  assert.equal((await request("/firmware/s3-32m16m/" + feluccaManifest.file)).bytes.length, feluccaManifest.size);
   assert.equal((await request("/factory-install.mjs")).status, 200);
   const factory = await (await request("/factory/latest.json")).json();
   assert.equal(factory.size, 0x1000000);

@@ -25,4 +25,14 @@ static uint32_t fm1_ticks(void)
         return m5_ticks + (hw_us() - render_started_us) * FM1_TICKS_PER_US;
     return m5_ticks;
 }""")
-dest.write_text(license_header + port + prelude + '#include "trial.inc"\n', encoding="utf-8")
+start = prelude.index("static uint32_t fm1_input_edges(")
+stop = prelude.index("static void fm1_input_init", start)
+prelude = (
+    prelude[:start] + '#ifdef FELUCCA_WEB_PANEL\n#include "panel_input.inc"\n#else\n'
+    + prelude[start:stop] + "#endif\n" + prelude[stop:]
+)
+dest.write_text(
+    license_header + port + prelude
+    + '#ifdef FELUCCA_WEB_PANEL\n#include "play.inc"\n#else\n#include "trial.inc"\n#endif\n',
+    encoding="utf-8",
+)

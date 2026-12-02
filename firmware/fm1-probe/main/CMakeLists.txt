@@ -10,6 +10,9 @@ if(FELUCCA_SOURCE)
     execute_process(COMMAND "${PYTHON}" "${native}/prepare.py" "${FELUCCA_SOURCE}" "${felucca_unit}"
                     COMMAND_ERROR_IS_FATAL ANY)
     set(probe_sources "${felucca_unit}" "${native}/board.cpp" "../../main/audio_output.cpp")
+    if(FELUCCA_WEB_PANEL)
+        list(APPEND probe_sources "${native}/panel_usb.cpp")
+    endif()
     set(probe_linker_fragments "${native}/linker.lf")
 elseif(FM1_LINK_PROBE)
     set(probe_sources "link.cpp" "lcd_link.cpp" "midi_link.cpp" "../../main/audio_output.cpp")
@@ -24,6 +27,9 @@ idf_component_register(
                   pthread vfs esp_driver_usb_serial_jtag spi_flash mbedtls esp_driver_i2s esp_driver_i2c esp_driver_uart json
 )
 if(FELUCCA_SOURCE)
+    if(FELUCCA_WEB_PANEL)
+        target_compile_definitions(${COMPONENT_LIB} PRIVATE FELUCCA_WEB_PANEL=1)
+    endif()
     set_source_files_properties("${felucca_unit}" PROPERTIES
         INCLUDE_DIRECTORIES "${native};${FELUCCA_SOURCE};${FELUCCA_SOURCE}/build/gen;${FELUCCA_SOURCE}/firmware/src;${FELUCCA_SOURCE}/firmware/hal;${FELUCCA_SOURCE}/firmware/bsp/chip;${FELUCCA_SOURCE}/firmware/bsp/boards/fm1"
         COMPILE_OPTIONS "-std=gnu99;-w;-O2;-ffp-contract=off;-DFELUCCA_VERSION=\"v1.8.3-modulox\"")

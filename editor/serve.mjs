@@ -3,6 +3,9 @@ import { readFile, readdir } from "node:fs/promises";
 
 const assets = new Map([
   ["/", ["./dist/index.html", "text/html"]],
+  ["/felucca.html", ["./dist/felucca.html", "text/html"]],
+  ["/felucca.css", ["./dist/felucca.css", "text/css"]],
+  ["/felucca.mjs", ["./dist/felucca.mjs", "text/javascript"]],
   ["/style.css", ["./dist/style.css", "text/css"]],
   ["/app.mjs", ["./dist/app.mjs", "text/javascript"]],
   ["/i18n.mjs", ["./dist/i18n.mjs", "text/javascript"]],

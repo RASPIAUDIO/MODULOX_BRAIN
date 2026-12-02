@@ -19,6 +19,13 @@ import { initializeDeviceScreen } from "./device-screen.mjs?v=3";
 import { initializeModuloxEmulator } from "./modulox-emulator.mjs";
 
 await initializeLanguage();
+const feluccaLink = document.getElementById("open-felucca");
+const language = new URL(location.href).searchParams.get("lang");
+if (language) {
+  const destination = new URL(feluccaLink.href);
+  destination.searchParams.set("lang", language);
+  feluccaLink.href = destination.href;
+}
 
 import { cpuCalibrationFor, estimateResources, validResourceSnapshot, validCpuValue, cpuLimit, internalReserve, KiB, MiB } from "./resources.mjs";
 
@@ -1948,6 +1955,16 @@ $("connect").onclick = () => perform(tr("Connexion USB…"), async () => {
   }
 }, true);
 $("refresh").onclick = () => perform(tr("Téléchargement USB…"), readDevice, true);
+feluccaLink.onclick = event => {
+  if (!port || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (busy) return;
+  const destination = event.currentTarget.href;
+  return perform(tr("USB déconnecté"), async () => {
+    await disconnect();
+    location.assign(destination);
+  });
+};
 $("upload").onclick = () => {
   const draft = activeDraft();
   const unavailable = patchSampleError(draft.patch);

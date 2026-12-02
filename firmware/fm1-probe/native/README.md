@@ -26,6 +26,12 @@ Utiliser le port série du Brain connecté. Sur Linux, ce sera généralement `/
 
 `prepare.py` reprend la couche de portage de la révision Felucca indiquée, avec ses notices. Le code DSP, les assets et les licences associés proviennent de ce dépôt et de ses sous-modules épinglés. [Licences et crédits de Felucca](https://github.com/hugelton/Felucca/blob/d187f2fb33564db862219f3c155e629bd8ffd5f2/LICENSING.md)
 
+## Version pour le configurateur
+
+Pour construire l’image utilisée par le configurateur, ajouter `-D FELUCCA_WEB_PANEL=ON` dans un autre dossier de build. Depuis la racine du dépôt, exécuter `python firmware/fm1-probe/native/package_panel.py /chemin/build-felucca-web/modulox_sine_32m16m.bin editor/dist`. Le script installe le binaire et son manifeste dans le catalogue Felucca du 32/16.
+
+Le configurateur utilise Web Serial pour envoyer les gestes et lire le miroir LCD, et Web MIDI pour les contrôleurs externes. Le Modulox confirme son premier démarrage après la connexion du navigateur, une fois l’écran et l’audio démarrés. Avant cette confirmation, le retour à Brain est automatique au bout de 120 s. [Utiliser la façade dans le configurateur](../../../editor/README.md#felucca-sur-modulox)
+
 ## Lire les mesures
 
 - `wall_us` inclut l’attente du DMA I2S. `render_us` additionne la durée des appels audio de Felucca. `render_max_us` est le temps maximal d’un appel.

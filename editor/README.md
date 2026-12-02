@@ -662,3 +662,10 @@ et avec suréchantillonnage x4. Le signal sec est conservé à Mix=0. Il ne
 reproduit pas la voix complète de JC303 et ses réglages de résonance/drive
 sont bornés pour le moteur embarqué. Voir les précisions du firmware et
 `firmware/third_party/open303/README.md` pour la source et les adaptations.
+## Felucca sur Modulox
+
+Dans **Felucca sur Modulox**, connecte le Brain 32/16 par USB avec Chrome ou Edge, puis choisis **Installer Felucca**. Au redémarrage, ouvre le nouveau port avec **Connecter Felucca en USB** pour confirmer l’installation. Le firmware calcule le son sur le Modulox et le configurateur affiche son écran.
+
+La façade comporte les quatorze boutons et les sept encodeurs du FM‑1, le Master et le clavier de 27 touches. Les touches A, W, S, E, D, F, T, G, Y, H, U, J et K jouent une octave. **Maintien** bascule une note à chaque appui. Dans **Assignations MIDI**, tu peux utiliser un contrôleur branché à l’ordinateur et apprendre une note ou un CC par commande. Le jack audio fonctionne dès le démarrage. Le réglage **Haut-parleur du Modulox** active la sortie interne.
+
+**Revenir à Brain** redémarre le firmware précédent. Sur le boîtier, maintiens les deux boutons extérieurs sous l’écran pendant deux secondes pour effectuer le même retour. Les projets Felucca de cette version restent dans la mémoire de la session. [Construction de l’image et mesures](../firmware/fm1-probe/native/README.md)

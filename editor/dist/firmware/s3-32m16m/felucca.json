@@ -1,0 +1,13 @@
+{
+  "model": "modulox-brain-s3-32m16m",
+  "hardwareProfile": "s3-32m16m",
+  "chip": "esp32s3",
+  "layout": "ab-1.5m-32m-v1",
+  "protocol": 1,
+  "version": "1.7.0-felucca.2",
+  "size": 955424,
+  "sha256": "590f45878b005e53d80a3dcd253a32c118186421ed1bd44017758aa0fd246817",
+  "buildId": "9f5e52430900d4611271f3683e81361ea1892bf95b1a2d2dad9f8f44a359fd07",
+  "file": "modulox-1.7.0-felucca.2.bin",
+  "source": "https://github.com/hugelton/Felucca/tree/d187f2fb33564db862219f3c155e629bd8ffd5f2"
+}

@@ -1,0 +1,48 @@
+.felucca main {
+  width: min(1050px, 100%);
+  padding: clamp(16px, 4vw, 46px);
+  margin: 0 auto;
+}
+.felucca h1 { margin-top: 21px; font-size: clamp(2.4rem, 6vw, 4.25rem); letter-spacing: -.06em; line-height: 1; }
+.felucca-header, .felucca-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.felucca-header { justify-content: space-between; }
+.felucca a { color: var(--accent); text-underline-offset: .26em; }
+.felucca-model { margin-top: 8px; color: var(--muted); font: .85rem var(--mono); }
+.felucca-connection { display: grid; gap: 8px; margin: 22px 0; }
+#felucca-status { color: var(--muted); overflow-wrap: anywhere; }
+#felucca-error { color: #ffadb4; }
+#felucca-progress { width: min(100%, 420px); accent-color: var(--accent); }
+.felucca-panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 18px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.felucca-panel legend { padding-inline: 8px; font-weight: 650; }
+.felucca-console { display: grid; grid-template-columns: minmax(200px, 1fr) minmax(260px, 1.4fr); gap: 20px; }
+.felucca-lcd { display: grid; place-items: center; margin: 0; min-height: 200px; border-radius: 8px; background: #0c0e13; }
+.felucca-lcd canvas { display: block; width: min(100%, 350px); image-rendering: pixelated; }
+.felucca-controls { display: grid; align-content: center; gap: 14px; }
+.felucca-master { display: flex; align-items: center; gap: 12px; }
+.felucca-master input { width: 100%; }
+.felucca-encoders, .felucca-buttons { display: grid; grid-template-columns: repeat(auto-fit, minmax(64px, 1fr)); gap: 7px; }
+.felucca-encoder { display: grid; grid-template-columns: 1fr 1fr; gap: 3px; text-align: center; }
+.felucca-encoder span { grid-column: 1 / -1; color: var(--muted); font: .72rem var(--mono); }
+.felucca-encoder button, .felucca-buttons button { padding-inline: 3px; }
+.felucca-panel :is(button.active, button[aria-pressed=true]) { color: #181522; background: var(--accent); }
+.felucca-keyboard { margin-top: 18px; }
+.felucca-keys { display: grid; grid-template-columns: repeat(27, minmax(25px, 1fr)); gap: 3px; overflow-x: auto; padding: 5px 3px; margin-top: 8px; }
+.felucca-keys button { min-height: 73px; padding: 3px 1px; align-self: start; font: .68rem var(--mono); }
+.felucca-keys button:not(.sharp, .active) { background: #d7d4cb; color: #272125; }
+.felucca-keys button.sharp { min-height: 54px; }
+.felucca-buttons button, .felucca-keys button { touch-action: none; user-select: none; }
+.felucca-settings { margin-top: 16px; }
+.felucca-settings summary { cursor: pointer; }
+.felucca-settings .felucca-actions { margin-top: 8px; }
+.felucca-settings output { display: block; margin-top: 8px; color: var(--muted); }
+@media (max-width: 650px) {
+  .felucca-console { grid-template-columns: 1fr; gap: 14px; }
+  .felucca-panel { padding: 11px; }
+}

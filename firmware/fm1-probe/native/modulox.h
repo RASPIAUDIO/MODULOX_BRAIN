@@ -29,6 +29,17 @@ int hw_demo_toggle(void);
 void hw_finish(int result);
 void felucca_start(uint8_t *flash_image);
 
+#ifdef FELUCCA_WEB_PANEL
+typedef struct {
+    char kind;
+    int a, b, c;
+} FeluccaEvent;
+int hw_next_event(FeluccaEvent *event);
+void hw_set_speaker(unsigned output, int db);
+void hw_panel_ready(void);
+void hw_audio_meter(unsigned peak);
+#endif
+
 #ifdef __cplusplus
 }
 #endif

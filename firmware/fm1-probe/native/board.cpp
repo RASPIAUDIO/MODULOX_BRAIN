@@ -1,4 +1,7 @@
 #include "modulox.h"
+#ifdef FELUCCA_WEB_PANEL
+#include "panel_usb.h"
+#endif
 
 #include "audio_output.h"
 #include "board_profile_config.h"
@@ -33,7 +36,7 @@ SemaphoreHandle_t lock;
 esp_timer_handle_t deadline;
 i2s_chan_handle_t audio;
 std::atomic<uint32_t> underruns{0};
-uint32_t write_errors;
+std::atomic<uint32_t> write_errors;
 uint16_t* screen;
 void (*audio_entry)();
 uint32_t x0, y0, x1, y1;
@@ -57,15 +60,20 @@ void sound_init()
 {
     start_headphone_codec();
     set_headphone_volume(50);
+#ifndef FELUCCA_WEB_PANEL
     const auto speaker = speaker_controls();
     speaker.set(1, -32);
     speaker.set(0, unsigned(SpeakerOutput::stereo));
+#endif
 }
 
 void input_init()
 {
     gpio_config_t button{};
     button.pin_bit_mask = 1ULL << play_button;
+#ifdef FELUCCA_WEB_PANEL
+    button.pin_bit_mask |= (1ULL << GPIO_NUM_12) | (1ULL << GPIO_NUM_38);
+#endif
     button.mode = GPIO_MODE_INPUT;
     button.pull_up_en = GPIO_PULLUP_ENABLE;
     ESP_ERROR_CHECK(gpio_config(&button));
@@ -85,6 +93,19 @@ void input_init()
 }
 
 bool firmware_update_active() { return false; }
+
+#ifdef FELUCCA_WEB_PANEL
+extern "C" void hw_set_speaker(unsigned output, int db)
+{
+    if (!output) {
+        stop_speaker();
+        return;
+    }
+    const auto speaker = speaker_controls();
+    speaker.set(1, db);
+    speaker.set(0, output);
+}
+#endif
 
 extern "C" void hw_lcd_window(uint32_t left, uint32_t top, uint32_t right, uint32_t bottom)
 {
@@ -147,10 +168,10 @@ extern "C" void hw_audio_write(const int16_t* samples, uint32_t frames)
     const size_t bytes = frames * 2 * sizeof(*samples);
     size_t transferred = 0;
     if (i2s_channel_write(audio, samples, bytes, &transferred, 100) != ESP_OK ||
-        transferred != bytes) ++write_errors;
+        transferred != bytes) write_errors.fetch_add(1, std::memory_order_relaxed);
 }
 
-extern "C" uint32_t hw_audio_errors() { return write_errors; }
+extern "C" uint32_t hw_audio_errors() { return write_errors.load(std::memory_order_relaxed); }
 extern "C" uint32_t hw_audio_underruns() { return underruns.load(std::memory_order_relaxed); }
 
 extern "C" int hw_start_audio(void (*entry)())
@@ -201,15 +222,26 @@ extern "C" void app_main()
     const auto* running = esp_ota_get_running_partition();
     esp_ota_img_states_t state;
     if (!running || esp_ota_get_state_partition(running, &state) != ESP_OK ||
-        state != ESP_OTA_IMG_PENDING_VERIFY || !esp_ota_check_rollback_is_possible()) {
-        puts("Felucca trial requires a pending OTA image with a valid Brain rollback");
+#ifdef FELUCCA_WEB_PANEL
+        (state != ESP_OTA_IMG_PENDING_VERIFY && state != ESP_OTA_IMG_VALID) ||
+#else
+        state != ESP_OTA_IMG_PENDING_VERIFY ||
+#endif
+        !esp_ota_check_rollback_is_possible()) {
+        puts("Felucca requires an OTA image with a valid Brain rollback");
         return;
     }
-    esp_timer_create_args_t alarm{};
-    alarm.callback = rollback;
-    alarm.name = "felucca_rollback";
-    ESP_ERROR_CHECK(esp_timer_create(&alarm, &deadline));
-    ESP_ERROR_CHECK(esp_timer_start_once(deadline, (run_seconds + 15ULL) * 1000000));
+    if (state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_timer_create_args_t alarm{};
+        alarm.callback = rollback;
+        alarm.name = "felucca_rollback";
+        ESP_ERROR_CHECK(esp_timer_create(&alarm, &deadline));
+#ifdef FELUCCA_WEB_PANEL
+        ESP_ERROR_CHECK(esp_timer_start_once(deadline, 120ULL * 1000000));
+#else
+        ESP_ERROR_CHECK(esp_timer_start_once(deadline, (run_seconds + 15ULL) * 1000000));
+#endif
+    }
     uint32_t flash = 0;
     if (esp_flash_get_size(nullptr, &flash) != ESP_OK || flash != 32 * 1024 * 1024 ||
         !esp_psram_is_initialized() || esp_psram_get_size() != 16 * 1024 * 1024) {
@@ -232,8 +264,16 @@ extern "C" void app_main()
     display::init();
     input_init();
     sound_init();
+#ifdef FELUCCA_WEB_PANEL
+    display::init_mirror();
+    if (!display::mirror_available() || !start_panel_usb(deadline)) {
+        hw_finish(1);
+        return;
+    }
+#else
     printf("Felucca native slot=%s clock_mhz=240 boot_us=%lu\n", running->label,
            static_cast<unsigned long>(hw_us()));
     fflush(stdout);
+#endif
     felucca_start(storage);
 }

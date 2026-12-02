@@ -82,10 +82,10 @@ async function rawExchange(port, run, timeoutMs = 8000) {
     return value;
   }
 
-  async function line() {
-    while (!bytes.includes(10) && bytes.length < 128) await fill();
+  async function line(limit = 128) {
+    while (!bytes.includes(10) && bytes.length < limit) await fill();
     const end = bytes.indexOf(10);
-    if (end < 0 || end >= 128) throw new Error(tr("Réponse série invalide."));
+    if (end < 0 || end >= limit) throw new Error(tr("Réponse série invalide."));
     const value = decoder.decode((await take(end + 1)).subarray(0, end));
     if (value === "ERR" || value.startsWith("ERR ")) throw new DeviceError(value.slice(4));
     return value;
@@ -128,6 +128,22 @@ export const fetchResources = port => exchange(port, async ({ command, json }) =
 export const fetchFirmwareInfo = port => exchange(port, async ({ command, json }) => {
   await command("FWINFO"); return json(2048);
 });
+
+export function feluccaRequest(port, request, max = 0) {
+  return exchange(port, async ({ command, line, take }) => {
+    await command(request);
+    for (let skipped = 0; skipped < 32; ++skipped) {
+      const received = (await line(1024)).trimEnd();
+      if (received.startsWith("FL ERR ")) throw new DeviceError(received.slice(7));
+      const match = /^FL OK (\d+)$/.exec(received);
+      if (!match) continue;
+      const size = Number(match[1]);
+      if (size > max) break;
+      return take(size);
+    }
+    throw new Error(tr("Réponse série invalide."));
+  }, 2500);
+}
 
 export function fetchScreenBands(port, revision, firstBand, maxBytes) {
   return exchange(port, async ({ command, number, take }) => {
