@@ -10,6 +10,10 @@ const MIDI: &str = concat!(
 
 pub fn run(package: &[u8]) -> Result<(), String> {
     let mut machine = player::boot(package)?;
+    println!(
+        "FM1 polyphony guest clock {} MHz",
+        machine.soc.periph.cycle_of_ms(1) / 1000
+    );
     fm1_soc::script::queue(&mut machine.soc, MIDI);
     let phases = [
         ("boot", 2000),

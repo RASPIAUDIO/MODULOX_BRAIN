@@ -1,5 +1,5 @@
 use crate::link::Link;
-use fm1_soc::machine::{Machine, Options};
+use fm1_soc::machine::Machine;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -7,15 +7,12 @@ const SEQUENCE: &str =
     "1250:SEQ,1350:SEQ^,1490:REC,1590:REC^,1710:21,1900:21^,2050:25,2250:25^,2400:28,2600:28^,2800:REC,2900:REC^,3100:PLAY,3200:PLAY^";
 const WORK_SIZE: u32 = 4096;
 const AHEAD: u64 = 4096;
-// The emulated FM-1 DAC has a 5,440 cycle period at 240 MHz.
+// The emulated FM-1 DAC plays 240 MHz / 5,440 frames a second at any guest CPU clock.
 const CLOCK: u64 = 240_000_000;
 const DAC_PERIOD: u64 = 5440;
 
 pub fn run(package: &[u8], duration: Duration, mut link: Option<Link>) -> Result<(), String> {
-    let options = Options {
-        jit: true,
-        ..Options::default()
-    };
+    let options = modulox_fm1_probe::options(true, modulox_fm1_probe::guest_mhz()?);
     let mut machine = Machine::from_package(package, None, &options)?;
     fm1_soc::script::queue(&mut machine.soc, SEQUENCE);
     let prefill_start = Instant::now();

@@ -12,6 +12,7 @@ idf_component_register(
 if(NOT FM1_LINK_PROBE)
     add_prebuilt_library(fm1_probe_rust "${FM1_PROBE_ARCHIVE}" PRIV_REQUIRES pthread vfs)
     target_link_libraries(${COMPONENT_LIB} PRIVATE fm1_probe_rust)
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FM1_GUEST_MHZ=${FM1_GUEST_MHZ})
 endif()
 if(FM1_LINK_SERVICE)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FM1_LINK_SERVICE=1)

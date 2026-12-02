@@ -17,6 +17,29 @@ Un premier changement du décodeur embarqué réduit la liste de classes à vér
 
 Le Pi 5 a piloté la dalle, le jack audio et le haut-parleur du vrai Brain en USB. Felucca a tourné 125 s lors de l’essai de démarrage automatique, avec une fin de flux vérifiée et zéro trame manquante. Ce montage valide la séparation entre le moteur d’émulation et les périphériques du Modulox. Le mode autonome dans le boîtier reste à valider. Les essais ont rétabli le build Brain `1.7.0-dev.1` d’origine. La validation physique des jacks MIDI et du modèle 16/8 reste à faire.
 
+## Charge réelle de Felucca et horloge invitée
+
+À 240 MHz, Felucca 1.8.4 exécute une instruction pendant 97,9 % des cycles, y compris sans note jouée. Sa boucle principale tourne sans attente et redessine l’écran en continu. L’interruption audio occupe 18,5 % des cycles, soit environ 44 millions d’instructions par seconde, avec une note comme avec huit. Le reste du budget de 240 MHz sert à la boucle d’interface.
+
+`FM1_GUEST_MHZ` règle l’horloge du processeur invité, de 1 à 240. Les minuteries et le DAC invités gardent leur cadence réelle. Seul le nombre d’instructions disponibles par seconde change. Sur PC x86‑64 avec le JIT, pour l’accord de huit notes de `--polyphony` avec Felucca 1.8.4 :
+
+| Horloge invitée | Temps réel pour 2,00 s invitées | Audio comparé à 240 MHz |
+|---:|---:|---|
+| 240 MHz | 0,672 s | Référence, `pcm=b7908f66 lcd=b8f13e44` |
+| 60 MHz | 0,227 s | Corrélation 0,97, mêmes niveaux, pas de saut d’échantillon anormal |
+| 40 MHz | 0,164 s | Corrélation 0,97, mêmes niveaux, pas de saut d’échantillon anormal |
+| 35 MHz | non retenu | Signal dégradé : corrélation 0,01, niveau en baisse de 32 %, sauts doublés |
+
+Le seuil de Felucca se situe entre 35 et 40 MHz. Les empreintes PCM et LCD de référence ne valent qu’à 240 MHz, car le rendu dépend de l’instant où la boucle d’interface est interrompue. Le V15 et le comportement à l’écoute sur le boîtier restent à mesurer avec cette option.
+
+```sh
+FM1_GUEST_MHZ=60 firmware/fm1-probe/target/release/modulox-fm1-probe /chemin/felucca-1.8.4.fwsc --polyphony
+```
+
+L’option s’applique aussi à `--jit`, `--realtime`, `--link` et `--play`. Pour le banc embarqué, passer `-D FM1_GUEST_MHZ=60` à `idf.py`. La bibliothèque Xtensa compile avec cette option. L’image ESP32‑S3 correspondante reste à construire et à mesurer sur un boîtier.
+
+Pour l’ESP32‑S3, la cible passe de 240 à environ 40 millions d’instructions invitées par seconde pour Felucca. L’interpréteur embarqué en a exécuté environ 1,4 million par seconde lors de l’essai du 2 décembre. L’écart à combler est donc d’environ 28 fois avec l’horloge réduite. À 240 MHz hôte, 40 millions d’instructions invitées par seconde laissent 6 cycles par instruction. Sur PC, le moteur compact à cache borné interprète à 151 millions d’instructions par seconde contre 160 pour le moteur de référence. La taille des caches explique donc peu l’écart sur le S3. Atteindre 6 cycles par instruction demande une traduction du code Pi32v2 en code Xtensa natif, à l’import ou sur le boîtier.
+
 ## Mesurer un nouveau modèle
 
 Sur un modèle Linux ARM64 ou x86‑64, compiler le lecteur en mode release et lancer le même test avec les deux paquets d’origine depuis la racine du dépôt.

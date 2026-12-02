@@ -17,7 +17,7 @@
 #include <cstring>
 
 using PresentFrame = void (*)(const uint16_t*, size_t, bool);
-extern "C" int modulox_fm1_probe(const uint8_t*, size_t, unsigned, PresentFrame);
+extern "C" int modulox_fm1_probe_clocked(const uint8_t*, size_t, unsigned, unsigned, PresentFrame);
 
 namespace {
 constexpr size_t package_size = 610286;
@@ -106,7 +106,7 @@ extern "C" void app_main()
     }
     printf("FM1 probe slot=%s PSRAM=%u package_bytes=%u\n", running->label,
            unsigned(esp_psram_get_size()), unsigned(package_size));
-    const int result = modulox_fm1_probe(package, package_size, 80, draw_guest_frame);
+    const int result = modulox_fm1_probe_clocked(package, package_size, 80, FM1_GUEST_MHZ, draw_guest_frame);
     heap_caps_free(package);
     printf("FM1 probe result=%d min_internal=%u min_psram=%u min_stack_bytes=%u\n", result,
            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),

@@ -2,7 +2,30 @@ use fm1_soc::machine::{Machine, Options};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-const CLOCK_MHZ: u64 = 240;
+/// The FM-1's nominal CPU clock. Guest timers and the DAC keep their real-time pace at any
+/// clock: a lower one only leaves the firmware fewer instructions per second.
+pub const NOMINAL_MHZ: u64 = 240;
+
+/// The guest clock for this run: `FM1_GUEST_MHZ` when set, the nominal 240 MHz otherwise.
+/// Felucca 1.8.4 keeps its audio intact down to 40 MHz, which divides the host work by about
+/// four. The reference PCM and LCD fingerprints only hold at the nominal clock.
+pub fn guest_mhz() -> Result<u64, String> {
+    match std::env::var("FM1_GUEST_MHZ") {
+        Ok(text) => match text.parse() {
+            Ok(mhz) if (1..=NOMINAL_MHZ).contains(&mhz) => Ok(mhz),
+            _ => Err(format!("FM1_GUEST_MHZ must be 1 to {NOMINAL_MHZ}, got {text:?}")),
+        },
+        Err(_) => Ok(NOMINAL_MHZ),
+    }
+}
+
+pub fn options(jit: bool, mhz: u64) -> Options {
+    Options {
+        jit,
+        mhz,
+        ..Options::default()
+    }
+}
 const CHECKPOINTS_MS: &[u64] = &[100, 250, 600, 1000, 1750, 2300, 2700, 3900, 4500];
 const PANEL_SCRIPT: &str = "1750:21,2300:21^,2700:21,2700:25,2700:28,3900:21^,3900:25^,3900:28^";
 const WORK_SIZE: u32 = 4096;
@@ -37,20 +60,17 @@ pub fn run(
     limit: Duration,
     present: Option<Frame>,
     jit: bool,
+    mhz: u64,
 ) -> Result<(), String> {
     let started = Instant::now();
-    let options = Options {
-        jit,
-        ..Options::default()
-    };
-    let mut machine = Machine::from_package(package, None, &options)?;
+    let mut machine = Machine::from_package(package, None, &options(jit, mhz))?;
     fm1_soc::script::queue(&mut machine.soc, PANEL_SCRIPT);
     let mut shown = 0;
     let engine = if jit { "native JIT" } else { "interpreter" };
-    println!("FM1 probe start, guest clock 240 MHz, {engine}");
+    println!("FM1 probe start, guest clock {mhz} MHz, {engine}");
     io::stdout().flush().map_err(|error| error.to_string())?;
     for stop_ms in CHECKPOINTS_MS {
-        let target = stop_ms * CLOCK_MHZ * 1000;
+        let target = machine.soc.periph.cycle_of_ms(*stop_ms);
         let begin_us = started.elapsed().as_micros();
         let mut audio = Audio::default();
         let mut longest_run_us = 0;
@@ -102,12 +122,28 @@ pub unsafe extern "C" fn modulox_fm1_probe(
     seconds: u32,
     present: Option<Frame>,
 ) -> i32 {
+    unsafe { modulox_fm1_probe_clocked(package, length, seconds, NOMINAL_MHZ as u32, present) }
+}
+
+/// `modulox_fm1_probe` at a chosen guest clock in MHz.
+///
+/// # Safety
+/// As `modulox_fm1_probe`.
+#[no_mangle]
+pub unsafe extern "C" fn modulox_fm1_probe_clocked(
+    package: *const u8,
+    length: usize,
+    seconds: u32,
+    mhz: u32,
+    present: Option<Frame>,
+) -> i32 {
     let bytes = unsafe { std::slice::from_raw_parts(package, length) };
     match run(
         bytes,
         Duration::from_secs(u64::from(seconds)),
         present,
         false,
+        u64::from(mhz).clamp(1, NOMINAL_MHZ),
     ) {
         Ok(()) => 0,
         Err(error) => {

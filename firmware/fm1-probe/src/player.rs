@@ -1,5 +1,5 @@
 use crate::link::Link;
-use fm1_soc::machine::{Machine, Options};
+use fm1_soc::machine::Machine;
 use fm1_soc::Action;
 use std::fs::{self, File};
 use std::io::{self, BufRead, Write};
@@ -12,7 +12,7 @@ const PREFILL: u64 = 4096;
 const STARTUP_FRAMES: usize = 6144;
 const BOOT_AUDIO_FRAMES: usize = 44_100;
 const SAMPLE_RATE: f64 = 44_100.0;
-const MIN_PRESS_CYCLES: u64 = 240_000 * 45;
+const MIN_PRESS_MS: u64 = 45;
 const WORK_SIZE: u32 = 4096;
 
 struct AudioClock {
@@ -231,7 +231,7 @@ impl Panel {
                 }
                 Input::Key(id, false) => {
                     if let Some(started) = self.since[id as usize] {
-                        self.release_at[id as usize] = Some((started + MIN_PRESS_CYCLES).max(now));
+                        self.release_at[id as usize] = Some((started + machine.soc.periph.cycle_of_ms(MIN_PRESS_MS)).max(now));
                     }
                 }
                 Input::Encoder(enc, clicks) => {
@@ -271,10 +271,7 @@ fn atomic_write(path: &Path, bytes: &[u8], durable: bool) -> io::Result<()> {
 }
 
 pub fn boot(package: &[u8]) -> Result<Machine, String> {
-    let options = Options {
-        jit: true,
-        ..Options::default()
-    };
+    let options = modulox_fm1_probe::options(true, modulox_fm1_probe::guest_mhz()?);
     let machine = Machine::from_package(package, None, &options)?;
     if machine.soc.board != fm1_soc::Board::Fm1 {
         return Err("This package targets a different instrument".into());

@@ -24,9 +24,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let binary = std::fs::read(path)?;
     let duration = std::time::Duration::from_secs(60);
     let mode_text = mode.as_deref().and_then(std::ffi::OsStr::to_str);
+    let mhz = modulox_fm1_probe::guest_mhz()?;
     match (mode_text, extra.as_slice()) {
-        (None, []) if mode.is_none() => modulox_fm1_probe::run(&binary, duration, None, false)?,
-        (Some("--jit"), []) => modulox_fm1_probe::run(&binary, duration, None, true)?,
+        (None, []) if mode.is_none() => modulox_fm1_probe::run(&binary, duration, None, false, mhz)?,
+        (Some("--jit"), []) => modulox_fm1_probe::run(&binary, duration, None, true, mhz)?,
         (Some("--realtime"), []) => realtime::run(&binary, duration, None)?,
         (Some("--polyphony"), []) => polyphony::run(&binary)?,
         (Some("--link"), [serial]) => {
