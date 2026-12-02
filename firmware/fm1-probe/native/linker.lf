@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Based on the Felucca CoreS3 memory placement by Leo Kuroshita.
+[scheme:felucca_psram]
+entries:
+    bss -> extern_ram
+
+[mapping:felucca]
+archive: libmain.a
+entries:
+    felucca_modulox:dly_buf (felucca_psram)
+    felucca_modulox:sl_buf (felucca_psram)
+    felucca_modulox:up_bank (felucca_psram)
+    felucca_modulox:proj_scratch (felucca_psram)
+    felucca_modulox:proj_wire_u (felucca_psram)
+    felucca_modulox:upf (felucca_psram)
+    felucca_modulox:st_buf (felucca_psram)
+    felucca_modulox:proj_slot (felucca_psram)
+    felucca_modulox:chain (felucca_psram)
+    felucca_modulox:midi_sel_on (felucca_psram)

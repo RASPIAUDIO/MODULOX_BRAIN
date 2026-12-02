@@ -6,7 +6,7 @@
 
 // Call on the audio core so the I2S interrupt is installed there.
 i2s_chan_handle_t start_i2s(unsigned sample_rate, unsigned block_frames, i2s_chan_handle_t* input = nullptr,
-    i2s_isr_callback_t on_sent = nullptr);
+    i2s_isr_callback_t on_sent = nullptr, i2s_isr_callback_t on_send_queue_overflow = nullptr);
 void start_headphone_codec();
 void set_headphone_volume(unsigned percent);
 

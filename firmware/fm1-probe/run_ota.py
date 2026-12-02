@@ -20,6 +20,7 @@ BOARD_PROFILES = {
     b"modulox_sine": ("modulox-brain-s3", "ab-1.5m-v1"),
 }
 PROBE_VERSION = b"1.7.0-fm1-probe.1"
+NATIVE_VERSION = b"1.7.0-felucca-native.1"
 LINK_VERSION = b"1.7.0-fm1-link.1"
 SERVICE_VERSION = b"1.7.0-fm1-bridge.1"
 LOOPBACK_VERSION = b"1.7.0-fm1-midi.1"
@@ -27,6 +28,7 @@ ESPRESSIF = 0x303A
 BRAIN_CDC = 0x4009
 PROBE_CONSOLE = 0x1001
 FELUCCA_SHA = "fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe"
+FELUCCA_183_SHA = "49af224db01eb1132b1f80b68788b62d949a8d2dae3b0ce10838c50bd43e34ec"
 
 
 def enumerated_ports():
@@ -42,6 +44,15 @@ def enumerated_ports():
 
 def command(port, text):
     port.write((text + "\n").encode("ascii"))
+
+
+def open_port(device, timeout, write_timeout):
+    port = Serial(baudrate=115200, timeout=timeout, write_timeout=write_timeout)
+    if os.name == "nt":
+        port.rts = False
+    port.port = device
+    port.open()
+    return port
 
 
 def expect(port, wanted, context):
@@ -91,6 +102,7 @@ def send_package(console, package):
 
 def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None, restore=None, install=False):
     print("Probe staged. Waiting for the temporary console and Brain rollback.", flush=True)
+    earliest_return = time.monotonic() + 3
     with_console = False
     result = None
     stream_started = False
@@ -105,7 +117,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                 continue
             try:
                 ready = False
-                with Serial(consoles[0], 115200, timeout=2, write_timeout=4) as console:
+                with open_port(consoles[0], timeout=2, write_timeout=4) as console:
                     with_console = True
                     while time.monotonic() < deadline:
                         line = console.readline()
@@ -121,7 +133,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                             if stream and line.strip() == b"FM1 link ready":
                                 ready = True
                                 break
-                            if line.strip() == f"FM1 load {len(package)}".encode("ascii"):
+                            if package and line.strip() == f"FM1 load {len(package)}".encode("ascii"):
                                 try:
                                     send_package(console, package)
                                     print("Original Felucca package delivered.", flush=True)
@@ -156,11 +168,14 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                 continue
         elif len(consoles) > 1:
             raise RuntimeError("Several new ESP32-S3 consoles appeared")
+        if time.monotonic() < earliest_return:
+            time.sleep(0.1)
+            continue
         for port in ports:
             if port.pid != BRAIN_CDC:
                 continue
             try:
-                with Serial(port.device, 115200, timeout=2, write_timeout=2) as serial:
+                with open_port(port.device, timeout=2, write_timeout=2) as serial:
                     current = info(serial)
                 if current.get("model") == previous["model"] and current.get("buildId") == previous["buildId"] and (
                     current.get("running") == previous["running"] and current.get("pendingVerify") is False
@@ -185,19 +200,27 @@ def main():
     bridge_mode.add_argument("--service-trial", action="store_true", help="Test the reusable bridge while keeping Brain as the default")
     bridge_mode.add_argument("--service-install", action="store_true", help="Confirm the bridge as the boot image after a healthy stream")
     parser.add_argument("image", type=Path)
-    parser.add_argument("package", type=Path)
+    parser.add_argument("--native-felucca", action="store_true", help="Run the autonomous Felucca trial")
+    parser.add_argument("package", nargs="?", type=Path)
     args = parser.parse_args()
     image = args.image.read_bytes()
     package = b""
-    if not args.stream_executable:
+    if args.native_felucca:
+        if args.package or args.stream_executable or args.web_port or args.web_data or args.service_trial or args.service_install:
+            parser.error("The native Felucca trial takes only the OTA image and port")
+    elif not args.package:
+        parser.error("Select an original FM-1 package")
+    elif not args.stream_executable:
         package = args.package.read_bytes()
-        if hashlib.sha256(package).hexdigest() != FELUCCA_SHA:
-            parser.error("Expected the official Felucca 1.8.4 package for the S3 benchmark")
+        if hashlib.sha256(package).hexdigest() not in (FELUCCA_SHA, FELUCCA_183_SHA):
+            parser.error("Expected the official Felucca 1.8.3 or 1.8.4 package for the S3 benchmark")
     elif not args.package.is_file():
         parser.error("Select a local FM-1 package for the native player")
     version = image[48:80].split(b"\0")[0]
     project = image[80:112].split(b"\0")[0]
-    expected_version = LINK_VERSION if args.stream_executable else PROBE_VERSION
+    expected_version = NATIVE_VERSION if args.native_felucca else (
+        LINK_VERSION if args.stream_executable else PROBE_VERSION
+    )
     service_mode = args.service_trial or args.service_install
     if service_mode:
         if not args.web_port:
@@ -206,7 +229,7 @@ def main():
     if len(image) < 288 or image[0] != 0xE9 or image[12:14] != b"\x09\x00" or (
         (version != expected_version and not (args.service_trial and version == LOOPBACK_VERSION))
         or project not in BOARD_PROFILES
-        or (version == PROBE_VERSION and project != PROJECT)
+        or (version in (PROBE_VERSION, NATIVE_VERSION) and project != PROJECT)
     ):
         parser.error("Expected the dedicated FM-1 probe application image")
     stream = None
@@ -236,7 +259,7 @@ def main():
         parser.error("Select the currently enumerated Modulox CDC port")
     initial_consoles = {port.device for port in ports
                         if (port.vid, port.pid) == (ESPRESSIF, PROBE_CONSOLE)}
-    with Serial(target.device, 115200, timeout=4, write_timeout=4) as serial:
+    with open_port(target.device, timeout=4, write_timeout=4) as serial:
         previous = info(serial)
         expected_model, expected_layout = BOARD_PROFILES[project]
         if previous.get("model") != expected_model or previous.get("layout") != expected_layout or not (
@@ -247,7 +270,8 @@ def main():
             raise RuntimeError(f"Incompatible or busy device: {previous}")
         print(f"Using {target.device}, {previous['version']} in {previous['running']}.", flush=True)
         transfer(serial, image)
-        time.sleep(2.5)  # Wait for the reboot commanded by FWEND.
+        if not args.native_felucca:
+            time.sleep(2.5)  # Wait for the reboot commanded by FWEND.
     restore = args.stream_executable.resolve() if service_mode else None
     deadline = time.monotonic() + (235 if restore else 140)
     return wait_for_rollback(previous, deadline, initial_consoles, package, stream, restore, args.service_install)

@@ -12,7 +12,7 @@
 #include "freertos/task.h"
 
 i2s_chan_handle_t start_i2s(unsigned sample_rate, unsigned block_frames, i2s_chan_handle_t* input,
-    i2s_isr_callback_t on_sent)
+    i2s_isr_callback_t on_sent, i2s_isr_callback_t on_send_queue_overflow)
 {
     i2s_chan_handle_t tx = nullptr;
     i2s_chan_config_t channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
@@ -35,9 +35,10 @@ i2s_chan_handle_t start_i2s(unsigned sample_rate, unsigned block_frames, i2s_cha
     };
     ESP_ERROR_CHECK(i2s_channel_init_std_mode(tx, &config));
     if (input) ESP_ERROR_CHECK(i2s_channel_init_std_mode(*input, &config));
-    if (on_sent) {
+    if (on_sent || on_send_queue_overflow) {
         i2s_event_callbacks_t callbacks{};
         callbacks.on_sent = on_sent;
+        callbacks.on_send_q_ovf = on_send_queue_overflow;
         ESP_ERROR_CHECK(i2s_channel_register_event_callback(tx, &callbacks, nullptr));
     }
     ESP_ERROR_CHECK(i2s_channel_enable(tx));

@@ -1,0 +1,34 @@
+#pragma once
+
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define HW_LCD_W 240u
+#define HW_LCD_H 240u
+
+void hw_lcd_window(uint32_t x0, uint32_t y0, uint32_t x1, uint32_t y1);
+void hw_lcd_pixels(const void *p, uint32_t bytes);
+void hw_lcd_fill(uint32_t n, uint16_t color);
+void hw_lcd_cmd(uint8_t command);
+void hw_present(void);
+uint32_t hw_us(void);
+int hw_on_audio_core(void);
+void hw_delay_ms(uint32_t ms);
+void hw_lock(void);
+void hw_unlock(void);
+void hw_audio_start(uint32_t rate, uint32_t frames);
+int hw_start_audio(void (*entry)(void));
+void hw_audio_write(const int16_t *samples, uint32_t frames);
+uint32_t hw_audio_errors(void);
+uint32_t hw_audio_underruns(void);
+int hw_midi_read(uint8_t *bytes, uint32_t capacity);
+int hw_demo_toggle(void);
+void hw_finish(int result);
+void felucca_start(uint8_t *flash_image);
+
+#ifdef __cplusplus
+}
+#endif
