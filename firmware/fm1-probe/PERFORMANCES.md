@@ -4,7 +4,13 @@ L’objectif est d’importer un fichier `.fwsc` FM‑1 d’origine, de le lance
 
 ## Où la vitesse bloque
 
-La cible est le même ESP32‑S3 que dans le Modulox du banc. Felucca 1.8.4 produit la note et l’accord attendus directement sur la carte. Même à 60 MHz invités, le portage interprété demande environ 113 secondes réelles par seconde d’accord. La référence à 240 MHz invités et les mesures sur coprocesseur sont conservées pour comparer les moteurs.
+La cible est le même ESP32‑S3 que dans le Modulox du banc. Felucca 1.8.4 produit la note et l’accord attendus directement sur la carte. À 60 MHz invités, trois touches en façade demandent environ 113 secondes réelles par seconde d’accord. À 40 MHz invités, l’accord MIDI de huit notes de Claude a pris **161,13 s pour 2 s de son**, soit 80,6 fois le temps disponible. Les six phases concordent avec la référence ordinateur à 40 MHz, dont les 88 192 trames stéréo, l’empreinte PCM `05a46ede` et un demi-tampon signalé pendant l’accord. Le Modulox est revenu sur son build Brain d’origine. Ce chronométrage inclut les calculs sur le S3 et la présentation aux points de contrôle. [Mesures sur le boîtier](mesures/s3-felucca.csv)
+
+### Autre voie pour jouer Felucca sur le S3
+
+Felucca dispose déjà d’un portage de recherche sur M5Stack CoreS3, fondé sur une version qui s’identifie comme 1.8.3. Il compile le synthétiseur en natif, avec l’interface sur le cœur 0 et le rendu audio à 44,1 kHz sur le cœur 1. L’auteur décrit un motif de démonstration joué sur le haut-parleur et une sortie USB audio. Sa démo propose volume et lecture, et laisse à intégrer le clavier, les encodeurs, le MIDI et les sauvegardes. Pour un premier instrument Modulox autonome, reprendre ce port et adapter son fichier matériel à l’I2S, au codec et à l’écran Brain est la piste la plus directement étayée. La polyphonie maximale, les effets et la marge de calcul restent à mesurer sur le Modulox. [Port CoreS3 épinglé](https://github.com/hugelton/Felucca/tree/d187f2fb33564db862219f3c155e629bd8ffd5f2/platforms/m5stack)
+
+Cette voie fournit une image Modulox par instrument porté. L’import arbitraire d’un binaire FM‑1 d’origine reste le domaine de l’émulateur. Felucca 1.8.4 publie ses moteurs et sépare la couche matérielle. Pour le V15, le projet FM1 Open de M‑VAVE livre le moteur de l’appareil sous forme de bibliothèque binaire. Les sources visibles de son application et de sa version web ne suffisent pas à établir qu’un port fidèle du firmware d’usine est disponible. [Sources de Felucca 1.8.4](https://github.com/hugelton/Felucca/tree/v1.8.4) · [SDK de M‑VAVE](https://github.com/m-vave/fm1_open#readme)
 
 | Matériel et scénario | Temps invité | Temps réel | Résultat |
 |---|---:|---:|---|
