@@ -63,7 +63,7 @@ pub fn run(package: &[u8], duration: Duration, mut link: Option<Link>) -> Result
             let lcd = &machine.soc.lcd;
             if let Some(link) = &mut link {
                 if lcd.display_on {
-                    link.lcd(&lcd.fb, lcd.inverted)?;
+                    next_stripe = elapsed + link.lcd(&lcd.fb, lcd.inverted)?;
                 }
             }
         }

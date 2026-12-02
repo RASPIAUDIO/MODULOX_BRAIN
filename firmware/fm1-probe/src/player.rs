@@ -427,7 +427,7 @@ pub fn run(
             let lcd = &machine.soc.lcd;
             if let Some(link) = &mut output {
                 if lcd.display_on {
-                    link.lcd(&lcd.fb, lcd.inverted)?;
+                    next_stripe = elapsed + link.lcd(&lcd.fb, lcd.inverted)?;
                 }
             }
         }

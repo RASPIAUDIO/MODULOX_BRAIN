@@ -7,14 +7,12 @@ use std::sync::{mpsc, Arc};
 use std::thread;
 use std::time::{Duration, Instant};
 
-const STRIPE_PIXELS: usize = 240 * 8;
-const STRIPES: usize = 30;
-
 pub struct Link {
     port: File,
     replies: mpsc::Receiver<String>,
     done: Arc<AtomicBool>,
     flow: bool,
+    rectangles: bool,
     pub midi_input: bool,
     pub midi_output: bool,
     pub speaker_control: bool,
@@ -23,9 +21,8 @@ pub struct Link {
     pub reusable: bool,
     pub confirmed: bool,
     packet: Vec<u8>,
-    lcd: Vec<u16>,
-    known: [bool; STRIPES],
-    next_stripe: usize,
+    screen: Screen,
+    started: Option<Instant>,
     frames: u64,
     pcm_hash: u32,
 }
@@ -79,6 +76,7 @@ impl Link {
             replies,
             done,
             flow: false,
+            rectangles: false,
             midi_input: false,
             midi_output: false,
             speaker_control: false,
@@ -86,10 +84,9 @@ impl Link {
             speaker_fault: false,
             reusable: false,
             confirmed: false,
-            packet: Vec::with_capacity(2 * STRIPE_PIXELS),
-            lcd: vec![0; STRIPE_PIXELS * STRIPES],
-            known: [false; STRIPES],
-            next_stripe: 0,
+            packet: Vec::with_capacity(4096),
+            screen: Screen::new(),
+            started: None,
             frames: 0,
             pcm_hash: 0,
         })
@@ -122,7 +119,10 @@ impl Link {
                 self.midi_output = line == "midi duplex";
             } else if line == "speaker control" {
                 self.speaker_control = true;
+            } else if line == "lcd rectangles" {
+                self.rectangles = true;
             } else if line == "link started" {
+                self.started = Some(Instant::now());
                 return Ok(());
             }
         }
@@ -211,26 +211,19 @@ impl Link {
         Ok(())
     }
 
-    pub fn lcd(&mut self, framebuffer: &[u16], inverted: bool) -> Result<(), String> {
-        let mask = if inverted { u16::MAX } else { 0 };
-        for _ in 0..STRIPES {
-            let stripe = self.next_stripe;
-            self.next_stripe = (stripe + 1) % STRIPES;
-            let start = stripe * STRIPE_PIXELS;
-            let end = start + STRIPE_PIXELS;
-            let current = &framebuffer[start..end];
-            let sent = &mut self.lcd[start..end];
-            if self.known[stripe] && current.iter().zip(sent.iter()).all(|(a, b)| a ^ mask == *b) {
-                continue;
+    pub fn lcd(&mut self, framebuffer: &[u16], inverted: bool) -> Result<Duration, String> {
+        if let Some((kind, stripe)) =
+            self.screen
+                .packet(framebuffer, inverted, self.rectangles, &mut self.packet)
+        {
+            let next = Screen::delay(Some(self.packet.len()));
+            self.send(kind, stripe)?;
+            if let Some(started) = self.started {
+                self.screen.advance(started.elapsed());
             }
-            for (incoming, previous) in current.iter().zip(sent) {
-                *previous = incoming ^ mask;
-                self.packet.extend_from_slice(&previous.to_le_bytes());
-            }
-            self.known[stripe] = true;
-            return self.send(2, stripe as u8);
+            return Ok(next);
         }
-        Ok(())
+        Ok(Screen::delay(None))
     }
 
     pub fn finish(&mut self) -> Result<(), String> {
@@ -238,6 +231,7 @@ impl Link {
         let deadline = Instant::now() + Duration::from_secs(5);
         let expected_frames = format!("sent_frames={}", self.frames);
         let expected_hash = format!("pcm={:08x}", self.pcm_hash);
+        let expected_screen = format!("lcd_hash={:08x}", self.screen.hash);
         while let Ok(line) = self
             .replies
             .recv_timeout(deadline.saturating_duration_since(Instant::now()))
@@ -247,8 +241,19 @@ impl Link {
                 let mut fields = line.split_ascii_whitespace();
                 if fields.nth(1) == Some("result=0")
                     && fields.clone().any(|field| field == expected_frames)
-                    && fields.any(|field| field == expected_hash)
+                    && fields.clone().any(|field| field == expected_hash)
+                    && (!self.rectangles || fields.any(|field| field == expected_screen))
                 {
+                    if self.screen.updates > 0 {
+                        println!(
+                            "FM1 screen updates={} wire_bytes={} first_full_us={}",
+                            self.screen.updates,
+                            self.screen.bytes,
+                            self.screen
+                                .first_full
+                                .map_or(0, |elapsed| elapsed.as_micros())
+                        );
+                    }
                     return Ok(());
                 }
                 return Err(
@@ -294,3 +299,4 @@ fn decode_midi_hex(hex: &[u8], output: &mut [u8]) -> Option<usize> {
     }
     Some(hex.len() / 2)
 }
+use crate::screen::Screen;

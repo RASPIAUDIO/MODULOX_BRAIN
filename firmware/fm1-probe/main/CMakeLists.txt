@@ -1,5 +1,5 @@
 if(FM1_LINK_PROBE)
-    set(probe_sources "link.cpp" "midi_link.cpp" "../../main/audio_output.cpp")
+    set(probe_sources "link.cpp" "lcd_link.cpp" "midi_link.cpp" "../../main/audio_output.cpp")
 else()
     set(probe_sources "probe.cpp")
 endif()

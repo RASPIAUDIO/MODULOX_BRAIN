@@ -2,6 +2,7 @@
 #include "display.h"
 #include "firmware_update.h"
 #include "midi_link.h"
+#include "lcd_link.h"
 
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
@@ -17,8 +18,8 @@
 #include <cstdio>
 
 namespace {
-constexpr unsigned side = 240;
-constexpr unsigned stripe_height = 8;
+using lcd_link::side;
+using lcd_link::stripe_height;
 constexpr unsigned frame_bytes = 4;
 constexpr unsigned block_frames = 256;
 constexpr unsigned block_bytes = frame_bytes * block_frames;
@@ -51,7 +52,32 @@ struct AudioStats {
 };
 AudioStats completed;
 std::atomic<bool> device_audio_ok{true};
-alignas(4) uint16_t payload[side * stripe_height];
+alignas(4) uint16_t payload[lcd_link::stripe_pixels];
+uint16_t display_pixels[lcd_link::stripe_pixels];
+
+struct ScreenStats {
+    unsigned stripes = 0;
+    uint32_t hash = 2166136261u;
+    uint32_t full = 0;
+    uint64_t bytes = 0;
+    int64_t first_full_us = 0;
+
+    void draw(unsigned row, unsigned x, unsigned width, const uint16_t* pixels, size_t payload_size, int64_t started)
+    {
+        display::bitmap((display::width - side) / 2 + x, row * stripe_height,
+            width, stripe_height, pixels, false);
+        ++stripes;
+        bytes += payload_size + 6;
+        for (const auto word : {row, x, width}) hash = (hash ^ word) * 16777619u;
+        for (unsigned i = 0; i < width * stripe_height; ++i) hash = (hash ^ pixels[i]) * 16777619u;
+        if (x == 0 && width == side) {
+            full |= 1u << row;
+            if (!first_full_us && full == (1u << (side / stripe_height)) - 1) {
+                first_full_us = esp_timer_get_time() - started;
+            }
+        }
+    }
+};
 
 void return_to_brain(void*)
 {
@@ -167,7 +193,7 @@ void run_session()
         return_to_brain(nullptr);
         return;
     }
-    unsigned stripes = 0;
+    ScreenStats screen;
     uint64_t received_frames = 0;
     unsigned peak_queue = 0;
     bool complete = false;
@@ -178,8 +204,10 @@ void run_session()
     if (service) puts(deadline ? "FM1 bridge pending" : "FM1 bridge active");
     puts(midi_link::has_output() ? "FM1 midi duplex" : "FM1 midi input");
     puts("FM1 speaker control");
+    puts("FM1 lcd rectangles");
     puts("FM1 link started");
     fflush(stdout);
+    const auto started = esp_timer_get_time();
     for (;;) {
         uint8_t header[6];
         if (!read_exact(header, sizeof(header))) break;
@@ -198,8 +226,7 @@ void run_session()
             break;
         case 2:
             if (row >= side / stripe_height || length != sizeof(payload)) goto finished;
-            display::bitmap((display::width - side) / 2, row * stripe_height, side, stripe_height, payload, false);
-            ++stripes;
+            screen.draw(row, 0, side, payload, length, started);
             break;
         case 3:
             complete = length == 0;
@@ -251,7 +278,7 @@ void run_session()
                     esp_restart();
                 }
             } else if (can_confirm && deadline && received_frames >= 220500 &&
-                stripes > 0 && device_audio_ok.load(std::memory_order_relaxed) &&
+                screen.stripes > 0 && device_audio_ok.load(std::memory_order_relaxed) &&
                 esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
                 esp_timer_stop(deadline);
                 deadline = nullptr;
@@ -262,6 +289,15 @@ void run_session()
         case 7:
             if (row || !midi_link::send(reinterpret_cast<const uint8_t*>(payload), length)) goto finished;
             break;
+        case 8: {
+            if (row >= side / stripe_height) goto finished;
+            lcd_link::Rectangle rect{};
+            if (!lcd_link::decode(reinterpret_cast<const uint8_t*>(payload), length, display_pixels, rect)) {
+                goto finished;
+            }
+            screen.draw(row, rect.x, rect.width, display_pixels, length, started);
+            break;
+        }
         default:
             goto finished;
         }
@@ -280,17 +316,18 @@ finished:
     const bool speaker_ok = requested_speaker == SpeakerOutput::off ||
         (speaker.available && !speaker.fault && speaker.output == requested_speaker);
     const bool ok = complete && received_frames == completed.sent_frames && completed.missing_frames == 0 &&
-        completed.write_errors == 0 && (service || (stripes > 0 && completed.different_frames > 0)) && speaker_ok;
+        completed.write_errors == 0 && (service || (screen.stripes > 0 && completed.different_frames > 0)) && speaker_ok;
     printf("FM1 link result=%d received_frames=%llu sent_frames=%llu missing_frames=%llu i2s_errors=%u "
            "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%llu pcm=%08lx speaker=%u speaker_fault=%u "
-           "midi_rx=%u midi_tx=%u midi_dropped=%u\n",
+           "midi_rx=%u midi_tx=%u midi_dropped=%u lcd_hash=%08lx lcd_bytes=%llu lcd_full_us=%lld\n",
            ok ? 0 : 1, static_cast<unsigned long long>(received_frames),
            static_cast<unsigned long long>(completed.sent_frames),
            static_cast<unsigned long long>(completed.missing_frames), unsigned(completed.write_errors),
-           stripes, peak_queue, completed.peak_left, completed.peak_right,
+           screen.stripes, peak_queue, completed.peak_left, completed.peak_right,
            static_cast<unsigned long long>(completed.different_frames), static_cast<unsigned long>(completed.hash),
            unsigned(speaker.output), unsigned(speaker.fault), midi_link::input_bytes(),
-           midi_link::output_bytes(), midi_link::dropped_bytes());
+           midi_link::output_bytes(), midi_link::dropped_bytes(), static_cast<unsigned long>(screen.hash),
+           static_cast<unsigned long long>(screen.bytes), static_cast<long long>(screen.first_full_us));
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(1200));
 }

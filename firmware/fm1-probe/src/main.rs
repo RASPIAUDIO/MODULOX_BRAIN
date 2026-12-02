@@ -1,6 +1,7 @@
 mod link;
 mod player;
 mod realtime;
+mod screen;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str = "Usage: modulox-fm1-probe <firmware.fwsc> \

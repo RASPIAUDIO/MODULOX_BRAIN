@@ -125,6 +125,12 @@ Sur le Pi 5, [Felucca 1.8.3](https://github.com/hugelton/Felucca/releases/tag/v1
 
 Sur le pont réutilisable du 32/16, Felucca 1.8.4 a envoyé 887 936 trames. Le V15 a ensuite démarré à froid sur le même pont et envoyé 2 072 896 trames. Les empreintes PCM entre émetteur et récepteur concordent et les deux sessions ont terminé sans trame manquante ni erreur I2S. Les réserves mesurées étaient de 3 456 à 3 840 trames pour Felucca et de 3 200 à 3 840 pour le V15. Le banc a vérifié le retour au même Brain.
 
+### Rafraîchissement de la dalle
+
+Le lecteur détecte les colonnes modifiées dans chaque bande de huit lignes. Sur un pont compatible, il n’envoie que le rectangle modifié et compresse les suites de pixels RGB565 identiques. Une bande peu compressible peut toujours être transmise au format brut. Le lecteur impose un budget de 160 kB/s à l’écran pour préserver le flux audio. Le pont calcule une empreinte sur les pixels et coordonnées dessinés pour vérifier qu’ils correspondent aux données du lecteur.
+
+Sur le Pi 5, deux exécutions du même scénario Felucca de 60 secondes ont utilisé un port série simulé et le décodeur C++ du pont. Le premier écran complet est passé de 704 à 122 ms. Le volume transmis pour l’écran est passé de 9 545 772 à 763 647 octets. Les deux modes ont produit les mêmes 2 651 136 trames PCM, avec l’empreinte `db4a3c5d` et sans manque dans le tampon simulé. Le nouveau parcours jusqu’au transfert SPI reste à mesurer sur le boîtier.
+
 Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, puis lancé le lecteur par un service systemd utilisateur temporaire sur le Pi 5. Le lecteur a ouvert automatiquement son dernier paquet Felucca 1.8.4 et répondu à un appui maintenu. La session a duré 125 secondes. À 115 secondes, le compteur logiciel était toujours à zéro trame manquante et la réserve mesurée était de 3 456 trames. Le service a terminé avec une vérification PCM et I2S réussie. Le test a ensuite restauré le build Brain d’origine dans `ota_0`. L’unité durable est fournie pour installation.
 
 ## Décision pour la suite
@@ -140,3 +146,9 @@ Le firmware Brain initialise l’entrée MIDI TRS sur le GPIO 21 et laisse le TX
 Le FM‑1 invité émet par son USB MIDI virtuel. Quand le GPIO du circuit MIDI OUT du Modulox est confirmé, `-D FM1_MIDI_TX_GPIO=<gpio>` active le transfert de ces messages vers l’UART physique. La valeur par défaut conserve la sortie physique inactive. Le brochage de la sortie et les deux connecteurs restent à qualifier avec du matériel MIDI externe. [Ports décrits par RaspiAudio](https://raspiaudio.com/product/brain/)
 
 Le bouclage interne de l’UART, avec `-D FM1_LINK_SERVICE=ON -D FM1_MIDI_LOOPBACK_TEST=ON`, sert à vérifier le trajet numérique sans appareil MIDI branché. Cette image de test utilise `--service-trial` et revient à Brain. L’essai réel a transmis les six octets d’un Note On / Note Off sans perte. Felucca a produit un pic de 6 525, puis son signal est revenu sous 100 après le relâchement. Dans la même session, la façade a activé le haut-parleur à −30 dB puis l’a coupé, avec état confirmé par le codec. Le pont a traité 3 019 264 trames audio sans perte ni erreur I2S, puis le script a vérifié le retour au build Brain d’origine.
+
+## Utiliser le kit sur le Pi 5
+
+Décompresser l’archive dans un dossier de travail. `sha256sum -c SHA256SUMS` vérifie les fichiers. Choisir `modulox_sine_32m16m.bin` pour le 32/16 et `modulox_sine.bin` pour le 16/8. Les commandes `--service-trial` et `--service-install` décrites plus haut distinguent l’essai avec retour automatique de l’installation opt-in. Utiliser un fichier `.fwsc` d’origine fourni séparément et installer pySerial pour communiquer avec le Modulox.
+
+Pour recréer l’archive à partir du dépôt, utiliser `package_bridge.py --arm64 <exécutable> --bridge-16 <image-16> --bridge-32 <image-32> --engine-license <licence-fm1-emu> --output <archive.zip>`.
