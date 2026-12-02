@@ -157,9 +157,13 @@ def main():
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
     image = args.image.read_bytes()
-    package = args.package.read_bytes()
-    if hashlib.sha256(package).hexdigest() != FELUCCA_SHA:
-        parser.error("Expected the official Felucca 1.8.4 package")
+    package = b""
+    if not args.stream_executable:
+        package = args.package.read_bytes()
+        if hashlib.sha256(package).hexdigest() != FELUCCA_SHA:
+            parser.error("Expected the official Felucca 1.8.4 package for the S3 benchmark")
+    elif not args.package.is_file():
+        parser.error("Select a local FM-1 package for the native player")
     version = image[48:80].split(b"\0")[0]
     project = image[80:112].split(b"\0")[0]
     expected_version = LINK_VERSION if args.stream_executable else PROBE_VERSION
