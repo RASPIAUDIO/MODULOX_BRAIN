@@ -76,6 +76,7 @@ enum Input {
     Key(u8, bool),
     Encoder(u8, i32),
     Master(u16),
+    Speaker(u8, i8),
     Midi(Vec<u8>),
     Release,
     Heartbeat,
@@ -98,6 +99,10 @@ fn input(line: &str) -> Option<Input> {
         )),
         ["master", value] => Some(Input::Master(
             value.parse::<u16>().ok().filter(|v| *v <= 1023)?,
+        )),
+        ["speaker", output, db] => Some(Input::Speaker(
+            output.parse::<u8>().ok().filter(|v| *v <= 3)?,
+            db.parse::<i8>().ok().filter(|v| (-60..=0).contains(v))?,
         )),
         ["midi", bytes @ ..] if !bytes.is_empty() && bytes.len() <= 64 => bytes
             .iter()
@@ -131,6 +136,8 @@ struct Panel {
     release_at: [Option<u64>; 41],
     lease: Option<Instant>,
     events: u64,
+    browser_notes: [u128; 16],
+    browser_pedal: u16,
 }
 
 impl Panel {
@@ -140,6 +147,8 @@ impl Panel {
             release_at: [None; 41],
             lease: None,
             events: 0,
+            browser_notes: [0; 16],
+            browser_pedal: 0,
         }
     }
 
@@ -155,14 +164,50 @@ impl Panel {
                 self.release(machine, id as u8);
             }
         }
-        for channel in 0..16 {
-            for b in [0xb0 | channel, 123, 0] {
-                machine.soc.periph.apply(&Action::Midi { b });
+        for (index, notes) in self.browser_notes.iter_mut().enumerate() {
+            let channel = index as u8;
+            while *notes != 0 {
+                let note = notes.trailing_zeros() as u8;
+                for b in [0x80 | channel, note, 0] {
+                    machine.soc.periph.apply(&Action::Midi { b });
+                }
+                *notes &= *notes - 1;
             }
+            if self.browser_pedal & (1 << index) != 0 {
+                for b in [0xb0 | channel, 64, 0] {
+                    machine.soc.periph.apply(&Action::Midi { b });
+                }
+            }
+        }
+        self.browser_pedal = 0;
+    }
+
+    fn browser_midi(&mut self, machine: &mut Machine, bytes: &[u8]) {
+        if machine.soc.periph.midi_room() < bytes.len() {
+            return;
+        }
+        if let [status, key @ 0..=127, value @ 0..=127] = *bytes {
+            let index = usize::from(status & 15);
+            match status & 0xf0 {
+                0x90 if value != 0 => self.browser_notes[index] |= 1u128 << key,
+                0x80 | 0x90 => self.browser_notes[index] &= !(1u128 << key),
+                0xb0 if key == 64 && value >= 64 => self.browser_pedal |= 1 << index,
+                0xb0 if key == 64 => self.browser_pedal &= !(1 << index),
+                0xb0 if key == 120 || key == 123 => self.browser_notes[index] = 0,
+                _ => {}
+            }
+        }
+        for &b in bytes {
+            machine.soc.periph.apply(&Action::Midi { b });
         }
     }
 
-    fn tick(&mut self, machine: &mut Machine, controls: &Receiver<Input>) -> bool {
+    fn tick(
+        &mut self,
+        machine: &mut Machine,
+        controls: &Receiver<Input>,
+        output: &mut Option<Link>,
+    ) -> Result<bool, String> {
         let now = machine.soc.periph.cycles;
         if self
             .lease
@@ -193,20 +238,19 @@ impl Panel {
                     machine.soc.periph.apply(&Action::Enc { enc, clicks })
                 }
                 Input::Master(value) => machine.soc.periph.apply(&Action::Adc { ch: 4, value }),
-                Input::Midi(bytes) => {
-                    if machine.soc.periph.midi_room() >= bytes.len() {
-                        for b in bytes {
-                            machine.soc.periph.apply(&Action::Midi { b });
-                        }
+                Input::Speaker(mode, level) => {
+                    if let Some(link) = output {
+                        link.set_speaker(mode, level)?;
                     }
                 }
+                Input::Midi(bytes) => self.browser_midi(machine, &bytes),
                 Input::Release => self.release_all(machine),
                 Input::Heartbeat => continue,
-                Input::Stop => return false,
+                Input::Stop => return Ok(false),
             }
             self.events += 1;
         }
-        true
+        Ok(true)
     }
 }
 
@@ -279,6 +323,9 @@ pub fn run(
     let mut minimum_queue = 8192;
     let mut maximum_queue = 0;
     let mut next_confirmation = Duration::from_secs(8);
+    let mut midi_in = 0u64;
+    let mut midi_out = 0u64;
+    let mut midi_dropped = 0u64;
     let mut usb_pcm = Vec::with_capacity(1536);
     let mut lcd_bytes = Vec::with_capacity(115200);
     let started = Instant::now();
@@ -295,13 +342,27 @@ pub fn run(
     produced += STARTUP_FRAMES as u64;
     if let Some(link) = &mut output {
         link.start()?;
+        if link.midi_output {
+            machine.soc.usb_plug();
+        }
         link.pcm(&boot_audio[..bootstrap_position])?;
     }
 
     let started = Instant::now();
-    while panel.tick(&mut machine, &controls) {
+    while panel.tick(&mut machine, &controls, &mut output)? {
         let elapsed = started.elapsed();
-        let feedback = output.as_mut().and_then(Link::queue_depth);
+        let feedback = output.as_mut().and_then(|link| {
+            link.feedback(|bytes| {
+                if machine.soc.periph.midi_room() >= bytes.len() {
+                    for &b in bytes {
+                        machine.soc.periph.apply(&Action::Midi { b });
+                    }
+                    midi_in += bytes.len() as u64;
+                } else {
+                    midi_dropped += bytes.len() as u64;
+                }
+            })
+        });
         let due = audio_clock.advance(elapsed, feedback);
         if let Some(depth) = feedback {
             queue_depth = depth;
@@ -348,9 +409,14 @@ pub fn run(
             atomic_write(
                 &session.join("status.json"),
                 format!(
-                    "{{\"running\":{},\"hardware\":{},\"ms\":{},\"peak\":{peak},\"events\":{},\"missed\":{missing},\"flashWrites\":{},\"lcdRevision\":{},\"frameVersion\":{frame_version},\"queue\":{queue_depth},\"bridgeConfirmed\":{bridge_confirmed}}}",
+                    "{{\"running\":{},\"hardware\":{},\"ms\":{},\"peak\":{peak},\"events\":{},\"missed\":{missing},\"flashWrites\":{},\"lcdRevision\":{},\"frameVersion\":{frame_version},\"queue\":{queue_depth},\"bridgeConfirmed\":{bridge_confirmed},\"midiInput\":{},\"midiOutput\":{},\"midiInBytes\":{midi_in},\"midiOutBytes\":{midi_out},\"midiDroppedBytes\":{midi_dropped},\"speakerControl\":{},\"speaker\":{},\"speakerFault\":{}}}",
                     bootstrap_position == boot_audio.len(), output.is_some(), elapsed.as_millis(),
                     panel.events, machine.soc.flash.ops, lcd.revision,
+                    output.as_ref().is_some_and(|link| link.midi_input),
+                    output.as_ref().is_some_and(|link| link.midi_output),
+                    output.as_ref().is_some_and(|link| link.speaker_control),
+                    output.as_ref().map_or(0, |link| link.speaker_output),
+                    output.as_ref().is_some_and(|link| link.speaker_fault),
                 ).as_bytes(),
                 false,
             )?;
@@ -396,6 +462,12 @@ pub fn run(
             continue;
         }
         machine.run(WORK_SIZE)?;
+        if let Some(link) = output.as_mut().filter(|link| link.midi_output) {
+            for message in machine.soc.usb.midi_take() {
+                link.send_midi(&message)?;
+                midi_out += message.len() as u64;
+            }
+        }
         let pcm = &mut machine.soc.periph.audio;
         produced += pcm.len() as u64 / 2;
         peak = pcm

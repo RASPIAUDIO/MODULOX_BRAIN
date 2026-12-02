@@ -38,6 +38,22 @@
         <div id="notes" class="notes" aria-label="Touches de jeu"></div>
       </div>
     </section>
+    <details id="speaker-controls" hidden>
+      <summary>Haut-parleur du Modulox</summary>
+      <div class="midi">
+        <label for="speaker-output">Canal</label>
+        <select id="speaker-output">
+          <option value="0">Coupé</option>
+          <option value="1">Gauche</option>
+          <option value="2">Droite</option>
+          <option value="3">Gauche et droite</option>
+        </select>
+        <label for="speaker-level">Niveau</label>
+        <input id="speaker-level" type="range" min="-60" max="0" value="-30">
+        <output id="speaker-db" for="speaker-level">−30 dB</output>
+        <output id="speaker-status" role="status"></output>
+      </div>
+    </details>
     <details>
       <summary>Assignations MIDI</summary>
       <div class="midi">
@@ -47,6 +63,7 @@
         <button id="learn" type="button">Apprendre</button>
         <button id="forget" type="button">Effacer</button>
         <output id="mapping"></output>
+        <output id="midi-status"></output>
       </div>
     </details>
   </main>

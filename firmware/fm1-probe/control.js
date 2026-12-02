@@ -158,6 +158,12 @@ $('hold').onclick = () => {
 };
 $('release').onclick = release;
 $('master').onchange = () => send('master', undefined, Number($('master').value));
+function setSpeaker() {
+  send('speaker', Number($('speaker-output').value), Number($('speaker-level').value));
+}
+$('speaker-output').onchange = setSpeaker;
+$('speaker-level').oninput = () => { $('speaker-db').textContent = $('speaker-level').value + ' dB'; };
+$('speaker-level').onchange = setSpeaker;
 
 function saveMappings() {
   localStorage.setItem('modulox-fm1-midi', JSON.stringify(mappings));
@@ -236,6 +242,7 @@ async function poll() {
     if (active !== state.active) {
       revision = undefined;
       canvas.clearRect(0, 0, 240, 240);
+      $('speaker-output').value = '0';
     }
     active = state.active;
     if (running && !state.running) release();
@@ -243,6 +250,11 @@ async function poll() {
     $('status').textContent = running ? (state.hardware ? 'Modulox USB actif' : 'Aperçu du LCD')
       : state.starting ? 'Démarrage…' : 'En attente';
     if (state.error) error(state.error);
+    $('speaker-controls').hidden = !running || !state.speakerControl;
+    $('speaker-status').textContent = state.speakerFault ? 'Défaut du codec. Sélectionne Coupé avant de réessayer.'
+      : state.speaker ? 'Actif' : '';
+    $('midi-status').textContent = state.midiOutput ? 'Jacks MIDI IN et OUT actifs'
+      : state.midiInput ? 'Jack MIDI IN actif' : '';
     if (running && state.frameVersion !== revision) {
       const frame = await fetch('/api/lcd');
       if (frame.ok && frame.status !== 204) {

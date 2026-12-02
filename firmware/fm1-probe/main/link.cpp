@@ -1,6 +1,7 @@
 #include "audio_output.h"
 #include "display.h"
 #include "firmware_update.h"
+#include "midi_link.h"
 
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
@@ -23,6 +24,11 @@ constexpr unsigned block_frames = 256;
 constexpr unsigned block_bytes = frame_bytes * block_frames;
 constexpr unsigned prefill_bytes = 2048 * frame_bytes;
 constexpr unsigned buffer_bytes = 8192 * frame_bytes;
+#ifdef FM1_MIDI_LOOPBACK_TEST
+constexpr bool can_confirm = false;
+#else
+constexpr bool can_confirm = true;
+#endif
 #ifdef FM1_LINK_SERVICE
 constexpr bool service = true;
 #else
@@ -165,10 +171,13 @@ void run_session()
     uint64_t received_frames = 0;
     unsigned peak_queue = 0;
     bool complete = false;
-    bool speaker_requested = false;
+    SpeakerOutput requested_speaker = SpeakerOutput::off;
+    midi_link::begin();
     display::text(0, 0, display::width, display::height, {}, 1, 0, 0);
     puts(service ? "FM1 flow service" : "FM1 flow bench");
     if (service) puts(deadline ? "FM1 bridge pending" : "FM1 bridge active");
+    puts(midi_link::has_output() ? "FM1 midi duplex" : "FM1 midi input");
+    puts("FM1 speaker control");
     puts("FM1 link started");
     fflush(stdout);
     for (;;) {
@@ -195,22 +204,33 @@ void run_session()
         case 3:
             complete = length == 0;
             goto finished;
-        case 4:
-            if (length || row > 1) goto finished;
-            speaker_requested = row == 1;
-            if (speaker_requested) {
+        case 4: {
+            const auto* bytes = reinterpret_cast<const uint8_t*>(payload);
+            int level = -24;
+            if (length == 0 && row <= 1) {
+                requested_speaker = row == 1 ? SpeakerOutput::stereo : SpeakerOutput::off;
+            } else if (length == 1 && row <= unsigned(SpeakerOutput::stereo) && bytes[0] <= 60) {
+                requested_speaker = SpeakerOutput(row);
+                level = int(bytes[0]) - 60;
+            } else {
+                goto finished;
+            }
+            if (requested_speaker != SpeakerOutput::off) {
                 const auto controls = speaker_controls();
-                controls.set(1, -24);
-                controls.set(0, unsigned(SpeakerOutput::stereo));
+                controls.set(1, level);
+                controls.set(0, unsigned(requested_speaker));
             } else {
                 stop_speaker();
             }
             break;
+        }
         case 5: {
             if (length || row) goto finished;
-            char feedback[48];
-            const int size = snprintf(feedback, sizeof(feedback), "FM1 queue=%u\n",
-                unsigned(xStreamBufferBytesAvailable(audio_queue) / frame_bytes));
+            const auto speaker = speaker_status();
+            char feedback[80];
+            const int size = snprintf(feedback, sizeof(feedback), "FM1 queue=%u speaker=%u speaker_fault=%u\n",
+                unsigned(xStreamBufferBytesAvailable(audio_queue) / frame_bytes),
+                unsigned(speaker.output), unsigned(speaker.fault));
             usb_serial_jtag_write_bytes(feedback, size, pdMS_TO_TICKS(5));
             break;
         }
@@ -230,7 +250,7 @@ void run_session()
                     vTaskDelay(pdMS_TO_TICKS(350));
                     esp_restart();
                 }
-            } else if (deadline && received_frames >= 220500 &&
+            } else if (can_confirm && deadline && received_frames >= 220500 &&
                 stripes > 0 && device_audio_ok.load(std::memory_order_relaxed) &&
                 esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
                 esp_timer_stop(deadline);
@@ -239,9 +259,13 @@ void run_session()
                 fflush(stdout);
             }
             break;
+        case 7:
+            if (row || !midi_link::send(reinterpret_cast<const uint8_t*>(payload), length)) goto finished;
+            break;
         default:
             goto finished;
         }
+        midi_link::poll();
     }
 finished:
     end_audio.store(true, std::memory_order_release);
@@ -252,18 +276,21 @@ finished:
     }
     const auto speaker = speaker_status();
     stop_speaker();
-    const bool speaker_ok = !speaker_requested ||
-        (speaker.available && !speaker.fault && speaker.output == SpeakerOutput::stereo);
+    midi_link::finish();
+    const bool speaker_ok = requested_speaker == SpeakerOutput::off ||
+        (speaker.available && !speaker.fault && speaker.output == requested_speaker);
     const bool ok = complete && received_frames == completed.sent_frames && completed.missing_frames == 0 &&
         completed.write_errors == 0 && (service || (stripes > 0 && completed.different_frames > 0)) && speaker_ok;
     printf("FM1 link result=%d received_frames=%llu sent_frames=%llu missing_frames=%llu i2s_errors=%u "
-           "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%llu pcm=%08lx speaker=%u speaker_fault=%u\n",
+           "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%llu pcm=%08lx speaker=%u speaker_fault=%u "
+           "midi_rx=%u midi_tx=%u midi_dropped=%u\n",
            ok ? 0 : 1, static_cast<unsigned long long>(received_frames),
            static_cast<unsigned long long>(completed.sent_frames),
            static_cast<unsigned long long>(completed.missing_frames), unsigned(completed.write_errors),
            stripes, peak_queue, completed.peak_left, completed.peak_right,
            static_cast<unsigned long long>(completed.different_frames), static_cast<unsigned long>(completed.hash),
-           unsigned(speaker.output), unsigned(speaker.fault));
+           unsigned(speaker.output), unsigned(speaker.fault), midi_link::input_bytes(),
+           midi_link::output_bytes(), midi_link::dropped_bytes());
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(1200));
 }
@@ -301,6 +328,7 @@ extern "C" void app_main()
     usb_serial_jtag_driver_config_t serial = {.tx_buffer_size = 4096, .rx_buffer_size = 16384};
     ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&serial));
     usb_serial_jtag_vfs_use_driver();
+    midi_link::init();
     display::init();
     receiver = xTaskGetCurrentTaskHandle();
     audio_queue = xStreamBufferCreate(buffer_bytes, 1);

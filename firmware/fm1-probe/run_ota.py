@@ -21,6 +21,7 @@ BOARD_PROFILES = {
 PROBE_VERSION = b"1.7.0-fm1-probe.1"
 LINK_VERSION = b"1.7.0-fm1-link.1"
 SERVICE_VERSION = b"1.7.0-fm1-bridge.1"
+LOOPBACK_VERSION = b"1.7.0-fm1-midi.1"
 ESPRESSIF = 0x303A
 BRAIN_CDC = 0x4009
 PROBE_CONSOLE = 0x1001
@@ -196,7 +197,8 @@ def main():
             parser.error("A bridge trial or installation requires --web-port")
         expected_version = SERVICE_VERSION
     if len(image) < 288 or image[0] != 0xE9 or image[12:14] != b"\x09\x00" or (
-        version != expected_version or project not in BOARD_PROFILES
+        (version != expected_version and not (args.service_trial and version == LOOPBACK_VERSION))
+        or project not in BOARD_PROFILES
         or (version == PROBE_VERSION and project != PROJECT)
     ):
         parser.error("Expected the dedicated FM-1 probe application image")

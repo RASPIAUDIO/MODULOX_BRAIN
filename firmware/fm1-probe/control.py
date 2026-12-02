@@ -55,6 +55,8 @@ def command(value):
         return f"encoder {index} {state}"
     if kind == "master" and integer(state, 0, 1023):
         return f"master {state}"
+    if kind == "speaker" and integer(index, 0, 3) and integer(state, -60, 0):
+        return f"speaker {index} {state}"
     if kind == "midi" and isinstance(state, list) and 1 <= len(state) <= 64:
         if all(integer(byte, 0, 255) for byte in state):
             return "midi " + " ".join(map(str, state))

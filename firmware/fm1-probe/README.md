@@ -62,7 +62,9 @@ Le 2 décembre 2026, Felucca a tourné 60 secondes sur le Pi 5 relié en USB au 
 
 Le séquenceur de référence sur PC produit des groupes d’attaques espacés de deux secondes. À l’écoute sur le Modulox, des claquements ont été signalés. Un second essai a transmis des tons de 440 Hz et de 660 Hz suivis d’un accord de Felucca capturé sur PC. Pour ce signal de 31,5 secondes, les 1 389 150 trames envoyées à I2S et leur empreinte `9255719b` correspondent à la référence, avec zéro trame manquante et zéro erreur I2S.
 
-Le haut-parleur est resté désactivé pendant le test du séquenceur et celui du jack. Pour l’essai au micro UMIK‑1, le banc l’a ensuite demandé à −24 dB. Le pilote du WM8960 a signalé un défaut lors du premier essai. Les deux essais suivants ont rapporté une activation correcte, dont un avec le même signal de 31,5 secondes. Les enregistrements au micro ne montrent pas les deux porteuses. Sans mesure analogique exploitable, l’origine des claquements et le fonctionnement acoustique du haut-parleur restent à confirmer.
+Le haut-parleur est resté désactivé pendant le test du séquenceur et celui du jack. Lors du premier essai au micro, le pilote du WM8960 a signalé un défaut d’activation. Les deux essais suivants ont rapporté une activation correcte. Avec l’UMIK‑1 placé à environ 10 cm de la grille, l’essai de calibration a mesuré les tons 660 Hz, 990 Hz, puis 660 Hz dans l’ordre attendu. Le haut-parleur était en mode gauche et droite à −24 dB. Le boîtier a reçu 771 750 trames PCM sans perte, le pilote du codec a confirmé l’activation et le script a rétabli Brain.
+
+La façade expose le choix du canal, le niveau et l’état du haut-parleur. Chaque nouvelle session démarre avec le haut-parleur coupé.
 
 Le jack casque a ensuite été relié au Line In Realtek du PC. Une porteuse continue à 440 Hz, séparée par des silences, a été envoyée pendant 36 secondes. Les 1 587 600 trames correspondaient aux données soumises à I2S, sans perte. Sur les deux canaux du Line In, une perturbation à 50 Hz domine et environ 30 % des échantillons saturent, même pendant les silences. En débranchant le câble côté Modulox, la composante à 50 Hz passe de −4,2 à environ −47,5 dBFS et l’écrêtage disparaît.
 
@@ -129,4 +131,12 @@ Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, p
 
 Retenir un hôte ARM64 pour le prototype de lecture temps réel des paquets FM‑1 d’origine. Le Pi 5 a exécuté le paquet directement et fourni les trames au Modulox à travers son USB existant. Le S3 reste l’interface avec la dalle et le codec. Ce montage de table permet de travailler sur les commandes et la latence sans modifier la carte.
 
-Il faudra mesurer la latence des commandes, la fluidité de l’écran, la stabilité audio sur une plus longue durée et la sortie analogique. Le haut-parleur et les jacks MIDI restent à qualifier. Le firmware Brain actuel initialise la broche RX du MIDI TRS et laisse le TX à `UART_PIN_NO_CHANGE`. La broche TX et le brochage du jack sont à confirmer pour la sortie MIDI. La qualification du 16/8 et d’autres paquets reste ouverte.
+Il faudra mesurer la latence de commande jusqu’au jack, la fluidité de l’écran et la stabilité audio sur une session plus longue. Le modèle 16/8 doit encore être testé sur un boîtier.
+
+## MIDI sur jack
+
+Le firmware Brain initialise l’entrée MIDI TRS sur le GPIO 21 et laisse le TX à `UART_PIN_NO_CHANGE`. Le pont reprend l’entrée sur UART2 à 31 250 bit/s. Les octets rejoignent l’entrée MIDI TRS du firmware invité. Les relâchements envoyés par le navigateur ne concernent que ses propres notes et pédales.
+
+Le FM‑1 invité émet par son USB MIDI virtuel. Quand le GPIO du circuit MIDI OUT du Modulox est confirmé, `-D FM1_MIDI_TX_GPIO=<gpio>` active le transfert de ces messages vers l’UART physique. La valeur par défaut conserve la sortie physique inactive. Le brochage de la sortie et les deux connecteurs restent à qualifier avec du matériel MIDI externe. [Ports décrits par RaspiAudio](https://raspiaudio.com/product/brain/)
+
+Le bouclage interne de l’UART, avec `-D FM1_LINK_SERVICE=ON -D FM1_MIDI_LOOPBACK_TEST=ON`, sert à vérifier le trajet numérique sans appareil MIDI branché. Cette image de test utilise `--service-trial` et revient à Brain. L’essai réel a transmis les six octets d’un Note On / Note Off sans perte. Felucca a produit un pic de 6 525, puis son signal est revenu sous 100 après le relâchement. Dans la même session, la façade a activé le haut-parleur à −30 dB puis l’a coupé, avec état confirmé par le codec. Le pont a traité 3 019 264 trames audio sans perte ni erreur I2S, puis le script a vérifié le retour au build Brain d’origine.

@@ -15,6 +15,11 @@ pub struct Link {
     replies: mpsc::Receiver<String>,
     done: Arc<AtomicBool>,
     flow: bool,
+    pub midi_input: bool,
+    pub midi_output: bool,
+    pub speaker_control: bool,
+    pub speaker_output: u8,
+    pub speaker_fault: bool,
     pub reusable: bool,
     pub confirmed: bool,
     packet: Vec<u8>,
@@ -74,6 +79,11 @@ impl Link {
             replies,
             done,
             flow: false,
+            midi_input: false,
+            midi_output: false,
+            speaker_control: false,
+            speaker_output: 0,
+            speaker_fault: false,
             reusable: false,
             confirmed: false,
             packet: Vec::with_capacity(2 * STRIPE_PIXELS),
@@ -107,6 +117,11 @@ impl Link {
                 self.reusable = line == "flow service";
             } else if line == "bridge active" {
                 self.confirmed = true;
+            } else if line == "midi input" || line == "midi duplex" {
+                self.midi_input = true;
+                self.midi_output = line == "midi duplex";
+            } else if line == "speaker control" {
+                self.speaker_control = true;
             } else if line == "link started" {
                 return Ok(());
             }
@@ -121,23 +136,59 @@ impl Link {
         Ok(())
     }
 
-    pub fn queue_depth(&mut self) -> Option<u32> {
+    pub fn feedback(&mut self, mut midi: impl FnMut(&[u8])) -> Option<u32> {
         let mut latest = None;
         for line in self.replies.try_iter() {
             if line == "service confirmed" {
                 self.confirmed = true;
                 println!("FM1 {line}");
             }
-            if let Some(depth) = line
-                .strip_prefix("queue=")
-                .and_then(|value| value.parse::<u32>().ok())
-            {
-                if depth <= 8192 {
-                    latest = Some(depth);
+            if let Some(hex) = line.strip_prefix("midi=") {
+                let mut bytes = [0; 32];
+                if hex.len() % 2 == 0 && hex.len() <= bytes.len() * 2 {
+                    if let Some(count) = decode_midi_hex(hex.as_bytes(), &mut bytes) {
+                        midi(&bytes[..count]);
+                    }
+                }
+            }
+            if line.starts_with("queue=") {
+                for field in line.split_ascii_whitespace() {
+                    if let Some(depth) = field
+                        .strip_prefix("queue=")
+                        .and_then(|v| v.parse::<u32>().ok())
+                    {
+                        if depth <= 8192 {
+                            latest = Some(depth);
+                        }
+                    } else if let Some(value) =
+                        field.strip_prefix("speaker=").and_then(|v| v.parse().ok())
+                    {
+                        self.speaker_output = value;
+                    } else if let Some(value) = field.strip_prefix("speaker_fault=") {
+                        self.speaker_fault = value == "1";
+                    }
                 }
             }
         }
         latest
+    }
+
+    pub fn send_midi(&mut self, bytes: &[u8]) -> Result<(), String> {
+        if self.midi_output {
+            for block in bytes.chunks(64) {
+                self.packet.extend_from_slice(block);
+                self.send(7, 0)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub fn set_speaker(&mut self, output: u8, level: i8) -> Result<(), String> {
+        if self.speaker_control {
+            self.packet.push((level + 60) as u8);
+            self.send(4, output)?;
+        }
+        Ok(())
     }
 
     pub fn confirm_bridge(&mut self) -> Result<(), String> {
@@ -233,4 +284,13 @@ impl Drop for Link {
     fn drop(&mut self) {
         self.done.store(true, Ordering::Relaxed);
     }
+}
+
+fn decode_midi_hex(hex: &[u8], output: &mut [u8]) -> Option<usize> {
+    for (result, pair) in output.iter_mut().zip(hex.chunks_exact(2)) {
+        let high = char::from(pair[0]).to_digit(16)?;
+        let low = char::from(pair[1]).to_digit(16)?;
+        *result = ((high << 4) | low) as u8;
+    }
+    Some(hex.len() / 2)
 }
