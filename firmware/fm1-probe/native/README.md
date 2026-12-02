@@ -45,3 +45,14 @@ Felucca 1.8.3 a joué en stéréo pendant 30 s sur le Brain à 240 MHz. Le pilot
 | Séquence de démonstration | 8 | 5,500 s | 2 321 ms | 2 588 µs |
 
 Pendant l’accord polyphonique, le rendu a occupé environ 40 % du cœur audio. Le pire bloc a conservé 1 353 µs sur un budget de 2 902 µs. Le banc a compté zéro dépassement de délai, zéro débordement de la file I2S, zéro écriture en erreur et zéro voix retirée sur les 30 s. Le niveau acoustique vient du haut-parleur. Les compteurs stéréo sont mesurés dans le flux I2S. Le jack audio et l’entrée MIDI TRS restent à tester avec des câbles et des appareils externes.
+
+### Comparaison avec le paquet officiel Felucca 1.8.3
+
+Les deux essais ont utilisé le même Modulox avec son ESP32‑S3 à 240 MHz. L’horloge du processeur FM‑1 émulé était de 40 MHz. Les deux scénarios envoient les mêmes notes MIDI sur le preset d’usine. L’accord à huit voix actives figure séparément dans le tableau natif, avec la première piste réglée en polyphonie.
+
+| Phase du scénario d’usine | Interpréteur sur le S3 | Portage natif avec sortie I2S | Rendu cumulé en natif |
+|---|---:|---:|---:|
+| Note de 1 s | 76,63 s | 1,001 s | 180 ms |
+| Huit Note On sur 2 s | 150,21 s | 2,000 s | 362 ms |
+
+Le rapport des durées observées pendant les huit Note On est de 75,1. Le temps natif inclut la cadence de lecture du codec. Le temps émulé comprend le calcul des échantillons et de l’écran virtuel. Les adaptations d’horloge, de DAC et de niveau rendent les échantillons natifs et émulés différents. Sur le S3 et le PC, le même interpréteur et le même paquet produisent des cycles, empreintes LCD et PCM et compteurs de demi-tampons identiques aux six points. À la fin du second essai, le lanceur a de nouveau retrouvé le build Brain d’origine. [Relevé comparatif et empreintes](../mesures/felucca-183-comparaison-s3.csv)
