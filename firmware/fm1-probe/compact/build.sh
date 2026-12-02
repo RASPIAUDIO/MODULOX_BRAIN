@@ -98,10 +98,16 @@ fi
 mkdir "$out/probe"
 cp -r "$here/../src" "$out/probe/src"
 sed "s|{ git = .* }|{ path = \"$workspace/crates/fm1-soc\" }|" "$here/../Cargo.toml" > "$out/probe/Cargo.toml"
+if [[ ${FM1_NATIVE_BLOCKS:-0} != 0 ]]; then
+    python3 "$here/native_blocks.py" "$out" "$FM1_NATIVE_BLOCKS"
+fi
 if [[ ${FM1_PROFILE:-0} == 1 ]]; then
     python3 "$here/profile.py" "$out"
 fi
-cargo run --manifest-path "$out/probe/Cargo.toml" --release -- "${FM1_PACKAGE:?Set FM1_PACKAGE to the official package}"
+cargo run --manifest-path "$out/probe/Cargo.toml" --release -- "${FM1_PACKAGE:?Set FM1_PACKAGE to the official package}" | tee "$out/native-reference.log"
+if [[ ${FM1_NATIVE_BLOCKS:-0} != 0 ]]; then
+    python3 "$here/native_blocks.py" "$out" verify
+fi
 CARGO_PROFILE_RELEASE_OPT_LEVEL=s cargo "+${FM1_RUST_TOOLCHAIN:-esp}" build \
     --manifest-path "$out/probe/Cargo.toml" --release --lib \
     --target xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort

@@ -80,6 +80,14 @@ Pour un moteur de traduction native, le dernier essai a aussi mesuré la mémoir
 
 Le critère pour juger un moteur Xtensa est de calculer en moins de 1,2 s les 52 864 trames de cet accord, avec les états LCD et PCM de la référence à 60 MHz. Une fois cette étape passée, le test matériel doit encore maintenir le débit I2S sans rupture et mesurer la latence MIDI. Le banc actuel vérifie les échantillons en mémoire.
 
+### Blocs Xtensa précompilés sur le Modulox 32/16
+
+Felucca 1.8.4 a exécuté directement sur le S3 douze blocs de code invité spécialisés en instructions Xtensa. L'accord C4–E4–G4 de 1,2 s a pris **135,15 s** avec ces blocs, contre **135,76 s** avec la seule accélération de la boucle de démarrage. Les blocs ont traité 12 026 903 instructions pendant l'accord. Les neuf points du scénario concordent avec la référence ordinateur à 60 MHz invités, y compris les 52 864 trames de l'accord et leur empreinte `23c6725d`. Brain a redémarré dans sa partition d'origine. Une mesure par variante donne un écart inférieur à 0,5 %, insuffisant pour conclure à un gain reproductible.
+
+Le banc classe les blocs de flash invitée selon leur fréquence de passage et leur longueur pendant cet accord. Il compile une sélection dans l'application de mesure. Le boîtier charge ensuite le paquet FM‑1 d'origine et compare les instructions décodées, leurs opérandes et leurs attributs avant de choisir le chemin spécialisé. Les autres blocs passent dans l'interpréteur. Les interruptions et les accès mémoire continuent de passer par le bus émulé. Ce prototype mesure la spécialisation de blocs connus. Un traducteur capable de produire du Xtensa à l'import d'un nouveau paquet reste à développer.
+
+Dans `compact/build.sh`, ajouter `FM1_PROBE_MHZ=60 FM1_STACK_COUNTER=1 FM1_NATIVE_BLOCKS=32` aux paramètres de compilation habituels. Le banc vérifie d'abord neuf points sur ordinateur avec et sans spécialisation, puis construit l'archive pour le S3. La première variante à douze blocs dupliquait le code pour les deux bus invités et occupait 1 557 120 octets. La version publiée partage le code des blocs entre les deux bus, ce qui permet d'en tester 32 dans la partition OTA de 1 572 864 octets. [Construction et essai OTA](README.md)
+
 ### Banc avec coprocesseur
 
 Le Pi 5 a piloté la dalle, le jack audio et le haut-parleur du vrai Brain en USB. Felucca a tourné 125 s lors de l’essai de démarrage automatique, avec une fin de flux vérifiée et zéro trame manquante. Ce montage valide la séparation entre le moteur d’émulation et les périphériques du Modulox. Le mode autonome dans le boîtier reste à valider. Les essais ont rétabli le build Brain `1.7.0-dev.1` d’origine. La validation physique des jacks MIDI et du modèle 16/8 reste à faire.
