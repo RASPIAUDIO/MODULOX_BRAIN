@@ -86,7 +86,31 @@ Felucca 1.8.4 a exécuté directement sur le S3 douze blocs de code invité spé
 
 Le banc classe les blocs de flash invitée selon leur fréquence de passage et leur longueur pendant cet accord. Il compile une sélection dans l'application de mesure. Le boîtier charge ensuite le paquet FM‑1 d'origine et compare les instructions décodées, leurs opérandes et leurs attributs avant de choisir le chemin spécialisé. Les autres blocs passent dans l'interpréteur. Les interruptions et les accès mémoire continuent de passer par le bus émulé. Ce prototype mesure la spécialisation de blocs connus. Un traducteur capable de produire du Xtensa à l'import d'un nouveau paquet reste à développer.
 
-Dans `compact/build.sh`, ajouter `FM1_PROBE_MHZ=60 FM1_STACK_COUNTER=1 FM1_NATIVE_BLOCKS=32` aux paramètres de compilation habituels. Le banc vérifie d'abord neuf points sur ordinateur avec et sans spécialisation, puis construit l'archive pour le S3. La première variante à douze blocs dupliquait le code pour les deux bus invités et occupait 1 557 120 octets. La version publiée partage le code des blocs entre les deux bus, ce qui permet d'en tester 32 dans la partition OTA de 1 572 864 octets. [Construction et essai OTA](README.md)
+Dans `compact/build.sh`, ajouter `FM1_PROBE_MHZ=60 FM1_STACK_COUNTER=1 FM1_NATIVE_BLOCKS=32` aux paramètres de compilation habituels. Le banc vérifie d'abord neuf points sur ordinateur avec et sans spécialisation, puis construit l'archive pour le S3. La première variante à douze blocs dupliquait le code pour les deux bus invités et occupait 1 557 120 octets. La version publiée partage le code des blocs entre les deux bus. Son image à 32 blocs occupe 1 564 624 octets dans la partition OTA de 1 572 864 octets. [Construction et essai OTA](README.md)
+
+Sur le même S3, ces 32 blocs ont traité 16 550 014 instructions de l'accord. L'intervalle a pris **139,85 s**, contre 135,76 s avec la seule accélération du démarrage. Les neuf points concordent avec la référence ordinateur. Le scénario de 4,5 s s'est terminé en 414,77 s, puis le boîtier est revenu au même Brain. Sur ordinateur, les registres et l'état de la machine ont aussi concordé aux 209 787 arrêts d'un essai à budgets d'exécution variables. Felucca 1.8.3 et le V15 ont chacun conservé leurs neuf points avec ces blocs spécialisés sur Felucca 1.8.4.
+
+### Comparaison avec les recherches de Claude
+
+Le banc de Claude au commit `709ac59` a été recompilé sur PC avec la révision épinglée de `fm1-emu` et rejoué pour Felucca 1.8.4 et le V15. L'accord MIDI de huit notes dure deux secondes après le démarrage. La corrélation mesure le canal gauche entre 4,8 et 6,5 s, après alignement temporel sur le rendu à 240 MHz. Le banc du dépôt mesure aussi les demi-tampons que le firmware invité semble avoir manqué de remplir pendant l'accord entier. Les deux valeurs décrivent des propriétés différentes du son. [Note et banc de Claude](https://github.com/RASPIAUDIO/MODULOX_BRAIN/blob/709ac59d48d2651464719a50bd309e1dc7543445/firmware/fm1-probe/claude/NOTES.md) · [Mesures par fréquence et par firmware](mesures/horloges-midi8.csv)
+
+| Firmware | Horloge invitée | Corrélation avec 240 MHz | Demi-tampons signalés pendant l'accord |
+|---|---:|---:|---:|
+| Felucca 1.8.4 | 60 MHz | 0,9735 | 0 |
+| Felucca 1.8.4 | 45 MHz | 0,9765 | 0 |
+| Felucca 1.8.4 | 40 MHz | 0,9736 | 1 |
+| Felucca 1.8.4 | 35 MHz | 0,0141 | 342 |
+| V15 | 120 MHz | 1,0000 | 0 |
+| V15 | 60 MHz | 0,8816 | 7 |
+| V15 | 40 MHz | 0,0494 | 13 |
+
+**Felucca.** Sur ce passage, le compteur indique zéro à 41, 42, 43, 44 et 45 MHz, un à 39 et 40 MHz, et 77 à 38 MHz. À 240 MHz, 18,5 % des observations de Claude sur le cœur invité 0 tombaient dans une interruption. À 40 MHz, cette proportion monte à 94,9 % et le nombre de révisions du LCD pendant l'accord descend de 68 959 à 8 237. Ce sont des observations de l'état du processeur invité. Pour accélérer encore la synthèse, le prochain essai devrait mesurer le temps hôte dans une boucle audio complète, puis en regrouper les accès RAM et les opérations arithmétiques jusqu'au prochain événement observable. Par exemple, le profil PC de l'accord à 40 MHz compte 147 831 visites à `0x02008602`, un bloc avec lectures 16 bits, soustraction et multiplication. Le débit réel de cette piste reste à mesurer.
+
+**V15.** Sur PC, les 88 256 trames stéréo de l'accord sont identiques octet par octet à 104, 120 et 240 MHz avec le pilote du dépôt, qui avance par tranches de 4 096. À 102 et 110 MHz, le compteur reste à zéro, mais les échantillons diffèrent. Sur Pi 5, trois essais à 104 MHz donnent 1,961 à 1,973 s de calcul pour deux secondes de son. À 120 MHz, trois essais donnent 1,995 à 2,007 s. La marge à 104 MHz est de 27 à 39 ms sur ce seul passage, avant le transfert audio et l'écran. Elle reste à tester sur le pont sous charge.
+
+**Méthode.** Les compteurs et empreintes `pc_*` du CSV viennent de `--polyphony <MHz>`. Les colonnes `claude_*` reprennent son pilote à pas de 4 099 et son analyse `cmp.py`. La comparaison octet par octet utilise le même pilote ramené à 4 096 et la phase entière, délimitée par le nombre de trames de chaque phase. Aux fréquences qui saturent le V15, changer la taille du pas peut changer le PCM. Le compteur de demi-tampons est l'heuristique de l'émulateur. La mesure physique du débit de la sortie I2S relève du pont. [Définition du compteur](https://github.com/joakimeriksson/fm1-emu/blob/364138f70a030d95d2003dbf16f5d191ffaffe01/crates/fm1-soc/src/refill.rs)
+
+**PSRAM.** ESP-IDF 5.4.1 documente le chargement de sections exécutables de l'application en PSRAM au démarrage. Le banc a mesuré zéro octet libre dans l'allocateur exécutable avec sa configuration actuelle. Un cache capable de recevoir de nouvelles traductions après l'import d'un paquet reste une piste distincte à qualifier si le moteur atteint le débit voulu. [Documentation Espressif pour l'ESP32-S3](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-guides/external-ram.html)
 
 ### Banc avec coprocesseur
 
@@ -111,6 +135,6 @@ Le test injecte les notes en logiciel. Garder les sorties complètes avec le mod
 
 Le résultat du banc donne la capacité de calcul sur un scénario précis. La validation suivante relie le nouvel hôte au Modulox en USB. Elle vérifie le son et l’écran pendant une session de jeu, avec `missing_frames=0`, `i2s_errors=0`, correspondance des empreintes et retour au Brain d’origine. Si le nouveau modèle utilise un autre microcontrôleur, le portage embarqué du décodeur est dans `compact/`. Adopter les paramètres de mémoire et de carte du modèle avant tout essai OTA. [Commandes de compilation et de validation matérielle](README.md)
 
-Le banc accepte aussi une horloge FM‑1 de 60 à 240 MHz, par exemple `--polyphony 120`. Le champ `starved_halves` compte, pour chaque phase, les demi-tampons que le firmware invité semble avoir manqué de remplir. Le temps hôte et les ruptures du flux physique se mesurent séparément.
+Le banc accepte aussi une horloge FM‑1 de 30 à 240 MHz, par exemple `--polyphony 120`. Le champ `starved_halves` compte, pour chaque phase, les demi-tampons que le firmware invité semble avoir manqué de remplir. Le temps hôte et les ruptures du flux physique se mesurent séparément.
 
 Sur le Pi 5, le V15 a pris 2,385 s à 240 MHz et 1,994 s à 120 MHz pour deux secondes d’accord, avec le même PCM et zéro demi-tampon manqué. À 100 MHz, il a pris 1,937 s avec un demi-tampon manqué et un PCM différent. Felucca à 60 MHz a pris 0,480 s avec zéro demi-tampon manqué pendant l’accord et un PCM différent de celui à 240 MHz. À horloge identique, les 84 points mesurés sur PC et Pi concordent pour les cycles, le LCD, les trames, les crêtes, le PCM et les demi-tampons.

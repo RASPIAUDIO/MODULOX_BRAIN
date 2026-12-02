@@ -31,9 +31,9 @@ def train():
             }""") + "\npub mod block_trace;\n")
         SOC.write_text(original[SOC] + "\npub use fm1_core::block_trace;\n")
         source = replace(original[PROBE], "        let mut audio = Audio::default();",
-                         "        if *stop_ms == 3900 { fm1_soc::machine::block_trace::start(); }\n        let mut audio = Audio::default();")
+                         "        if matches!(*phase, \"chord\" | \"eight_notes\") { fm1_soc::machine::block_trace::start(); }\n        let mut audio = Audio::default();")
         PROBE.write_text(replace(source, "        let lcd = &machine.soc.lcd;",
-                                 "        if *stop_ms == 3900 { fm1_soc::machine::block_trace::finish(); }\n        let lcd = &machine.soc.lcd;"))
+                                 "        if matches!(*phase, \"chord\" | \"eight_notes\") { fm1_soc::machine::block_trace::finish(); }\n        let lcd = &machine.soc.lcd;"))
         with (ROOT / "block-trace.log").open("w") as log:
             subprocess.run(["cargo", "run", "--release", "--manifest-path", str(ROOT / "probe/Cargo.toml"),
                             "--", os.environ["FM1_PACKAGE"]], stdout=log, check=True)
@@ -138,16 +138,21 @@ def install():
 def checkpoints(log):
     fields = ("guest_ms", "guest_cycles", "lcd", "lcd_hash", "frames", "peak_l", "peak_r", "different", "pcm_hash")
     rows = []
+    midi_phase = None
     for line in log.read_text().splitlines():
-        if line.startswith("FM1 probe guest_ms="):
+        if line.startswith("FM1 midi phase="):
+            midi_phase = line
+        elif line.startswith("FM1 probe guest_ms="):
             values = dict(item.split("=", 1) for item in line.split()[2:])
-            rows.append(tuple(values[name] for name in fields))
+            rows.append((midi_phase, *(values[name] for name in fields)))
+            midi_phase = None
     return rows
 
 
 if sys.argv[2] == "verify":
     baseline = checkpoints(ROOT / "block-trace.log")
-    if len(baseline) != 9 or baseline != checkpoints(ROOT / "native-reference.log"):
+    expected = 6 if os.environ.get("FM1_PROBE_SCENARIO") == "midi8" else 9
+    if len(baseline) != expected or baseline != checkpoints(ROOT / "native-reference.log"):
         raise ValueError("Native blocks changed a guest checkpoint")
 else:
     limit = int(sys.argv[2])

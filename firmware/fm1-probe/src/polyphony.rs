@@ -2,28 +2,15 @@ use crate::player;
 use std::time::{Duration, Instant};
 
 const WORK_SIZE: u32 = 4096;
-const MIDI: &str = concat!(
-    "2800:m903064,3800:m803000,",
-    "4600:m903064903464903764903c64904064904364904864904c64,",
-    "6600:m803000803400803700803c00804000804300804800804c00",
-);
 
 pub fn run(package: &[u8], mhz: u64) -> Result<(), String> {
-    if !(60..=240).contains(&mhz) {
-        return Err("Guest clock must be between 60 and 240 MHz".into());
+    if !(30..=240).contains(&mhz) {
+        return Err("Guest clock must be between 30 and 240 MHz".into());
     }
     let mut machine = player::boot_at_mhz(package, mhz)?;
-    fm1_soc::script::queue(&mut machine.soc, MIDI);
-    let phases = [
-        ("boot", 2000),
-        ("idle", 2800),
-        ("one_note", 3800),
-        ("release", 4600),
-        ("eight_notes", 6600),
-        ("final_release", 6800),
-    ];
+    fm1_soc::script::queue(&mut machine.soc, modulox_fm1_probe::MIDI_SCRIPT);
     let mut previous_ms = 0;
-    for (phase, stop_ms) in phases {
+    for &(phase, stop_ms) in modulox_fm1_probe::MIDI_PHASES {
         let target = machine.soc.periph.cycle_of_ms(stop_ms);
         let starved_before = machine.soc.refill.starved;
         let started = Instant::now();

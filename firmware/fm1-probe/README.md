@@ -160,6 +160,10 @@ Retenir un hôte ARM64 pour le prototype de lecture temps réel des paquets FM�
 
 La qualification doit encore couvrir la latence analogique jusqu’au jack, les connecteurs MIDI avec un appareil externe et le modèle 16/8 sur un boîtier.
 
+### Rejouer l'accord de huit notes directement sur le S3
+
+Utiliser `FM1_PROBE_SCENARIO=midi8 FM1_PROBE_MHZ=40 FM1_STACK_COUNTER=1` avec `compact/build.sh`, puis compiler l'image de mesure avec `-D FM1_PROBE_SECONDS=900`. Le banc accepte de 30 à 240 MHz invités. Le scénario `midi8` transmet la même suite de notes MIDI que `--polyphony 40` sur ordinateur et garde les six mêmes limites de phase. Pour l'accord, lire `interval_us` à `guest_ms=6600` et `starved_halves` sur la ligne `phase=eight_notes`. Le budget est de 2 000 000 µs pour produire cet accord en temps réel. Le scénario par défaut reste celui des trois touches en façade. [Résultats matériels et comparaison avec Claude](PERFORMANCES.md#comparaison-avec-les-recherches-de-claude)
+
 ## MIDI sur jack
 
 Le firmware Brain initialise l’entrée MIDI TRS sur le GPIO 21 et laisse le TX à `UART_PIN_NO_CHANGE`. Le pont reprend l’entrée sur UART2 à 31 250 bit/s. Les octets rejoignent l’entrée MIDI TRS du firmware invité. Les relâchements envoyés par le navigateur ne concernent que ses propres notes et pédales.

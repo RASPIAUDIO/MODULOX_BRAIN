@@ -2,8 +2,31 @@ use fm1_soc::machine::{Machine, Options};
 use std::io::{self, Write};
 use std::time::{Duration, Instant};
 
-const CHECKPOINTS_MS: &[u64] = &[100, 250, 600, 1000, 1750, 2300, 2700, 3900, 4500];
+const PANEL_PHASES: &[(&str, u64)] = &[
+    ("boot", 100),
+    ("boot", 250),
+    ("boot", 600),
+    ("idle", 1000),
+    ("idle", 1750),
+    ("one_note", 2300),
+    ("release", 2700),
+    ("chord", 3900),
+    ("final_release", 4500),
+];
 const PANEL_SCRIPT: &str = "1750:21,2300:21^,2700:21,2700:25,2700:28,3900:21^,3900:25^,3900:28^";
+pub const MIDI_SCRIPT: &str = concat!(
+    "2800:m903064,3800:m803000,",
+    "4600:m903064903464903764903c64904064904364904864904c64,",
+    "6600:m803000803400803700803c00804000804300804800804c00",
+);
+pub const MIDI_PHASES: &[(&str, u64)] = &[
+    ("boot", 2000),
+    ("idle", 2800),
+    ("one_note", 3800),
+    ("release", 4600),
+    ("eight_notes", 6600),
+    ("final_release", 6800),
+];
 const WORK_SIZE: u32 = 4096;
 
 #[derive(Default)]
@@ -42,8 +65,8 @@ pub fn run(
         .unwrap_or("240")
         .parse()
         .map_err(|_| "Invalid FM1_PROBE_MHZ")?;
-    if !(60..=240).contains(&mhz) {
-        return Err("FM1_PROBE_MHZ must be between 60 and 240".into());
+    if !(30..=240).contains(&mhz) {
+        return Err("FM1_PROBE_MHZ must be between 30 and 240".into());
     }
     let options = Options {
         jit,
@@ -51,14 +74,20 @@ pub fn run(
         ..Options::default()
     };
     let mut machine = Machine::from_package(package, None, &options)?;
-    fm1_soc::script::queue(&mut machine.soc, PANEL_SCRIPT);
+    let (script, phases) = match option_env!("FM1_PROBE_SCENARIO").unwrap_or("panel") {
+        "panel" => (PANEL_SCRIPT, PANEL_PHASES),
+        "midi8" => (MIDI_SCRIPT, MIDI_PHASES),
+        value => return Err(format!("Unknown FM1_PROBE_SCENARIO {value}")),
+    };
+    fm1_soc::script::queue(&mut machine.soc, script);
     let mut shown = 0;
     let engine = if jit { "native JIT" } else { "interpreter" };
     println!("FM1 probe start, guest clock {mhz} MHz, {engine}");
     io::stdout().flush().map_err(|error| error.to_string())?;
-    for stop_ms in CHECKPOINTS_MS {
+    for (phase, stop_ms) in phases {
         let target = machine.soc.periph.cycle_of_ms(*stop_ms);
         let begin_us = started.elapsed().as_micros();
+        let starved_before = machine.soc.refill.starved;
         let mut audio = Audio::default();
         let mut longest_run_us = 0;
         while machine.soc.periph.cycles < target {
@@ -87,6 +116,12 @@ pub fn run(
             shown = lcd.revision;
         }
         let end_us = started.elapsed().as_micros();
+        if script == MIDI_SCRIPT {
+            println!(
+                "FM1 midi phase={phase} starved_halves={}",
+                machine.soc.refill.starved - starved_before
+            );
+        }
         println!(
             "FM1 probe guest_ms={stop_ms} guest_cycles={} host_us={end_us} interval_us={} max_run_us={longest_run_us} lcd={} lcd_hash={lcd_hash:08x} frames={} peak_l={} peak_r={} different={} pcm_hash={:08x}",
             machine.soc.periph.cycles, end_us - begin_us, lcd.revision, audio.frames,
