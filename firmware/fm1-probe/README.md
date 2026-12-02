@@ -43,6 +43,17 @@ CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build \
 ./modulox-fm1-probe felucca-1.8.4.fwsc --realtime
 ```
 
+### Charge polyphonique du V15
+
+`./modulox-fm1-probe FM-1_015.fwsc --polyphony` mesure le temps de rendu sur le processeur hôte. Le scénario envoie une note MIDI, la relâche, puis maintient un accord de huit notes pendant deux secondes invitées à 240 MHz. Il publie les durées, les cycles, le nombre de trames, la crête et les empreintes PCM et LCD par phase. La même commande accepte Felucca 1.8.4.
+
+| Paquet d’origine | Durée invitée de l’accord | Pi 5 à 2,4 GHz | PC x86-64 |
+|---|---:|---:|---:|
+| FM‑1 V15 | 2,00 s | 2,38 s | 1,05 s |
+| Felucca 1.8.4 | 2,00 s | 1,42 s | 0,68 s |
+
+Sur les six phases de chaque paquet, le PC et le Pi ont produit les mêmes cycles, trames, crêtes et empreintes. L’accord V15 exige environ 19 % de débit de calcul supplémentaire sur le Pi pour atteindre le temps réel, avant toute marge pour les transferts. Le profilage du passage V15 attribue environ 44 % des cycles CPU au code généré par le JIT. La compilation ciblée Cortex‑A76 a donné entre 2,39 et 2,40 s sur ce passage. Une variante qui raccourcit les lectures ARM64 d’octets et de demi-mots a donné 2,37 s pour le V15, avec les mêmes empreintes. Le lecteur garde le moteur épinglé à la révision de référence.
+
 ## Pont USB vers le Modulox
 
 Le Pi émet environ 176,5 kB/s de PCM stéréo 16 bits et envoie les bandes LCD modifiées. Le S3 centre les 240 × 240 pixels du FM‑1 sur sa dalle 280 × 240. Le banc utilise les pilotes d’écran et de codec du Brain, avec le jack casque à 63 % et le haut-parleur désactivé. L’essai passe par le slot OTA inactif et se termine par un retour au Brain confirmé.

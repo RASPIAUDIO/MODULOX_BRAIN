@@ -1,11 +1,12 @@
 mod link;
 mod player;
+mod polyphony;
 mod realtime;
 mod screen;
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     const USAGE: &str = "Usage: modulox-fm1-probe <firmware.fwsc> \
-        [--jit | --realtime | --link <serial> | --validate | --play <flash.bin> <session-dir> [serial [--commission]]]";
+        [--jit | --realtime | --polyphony | --link <serial> | --validate | --play <flash.bin> <session-dir> [serial [--commission]]]";
     let mut args = std::env::args_os().skip(1);
     let path = args.next().ok_or(USAGE)?;
     if path == "--restore-brain" || path == "--reboot-bridge" {
@@ -27,6 +28,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         (None, []) if mode.is_none() => modulox_fm1_probe::run(&binary, duration, None, false)?,
         (Some("--jit"), []) => modulox_fm1_probe::run(&binary, duration, None, true)?,
         (Some("--realtime"), []) => realtime::run(&binary, duration, None)?,
+        (Some("--polyphony"), []) => polyphony::run(&binary)?,
         (Some("--link"), [serial]) => {
             realtime::run(&binary, duration, Some(link::Link::open(serial.as_ref())?))?;
         }
