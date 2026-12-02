@@ -1,8 +1,10 @@
-# FM‑1 sur Modulox · bilan pour les nouveaux modèles
+# FM‑1 sur Modulox · bilan sur ESP32‑S3
 
 L’objectif est d’importer un fichier `.fwsc` FM‑1 d’origine, de le lancer sur le Modulox et de jouer sur le boîtier après l’import. Le firmware FM‑1 contient du code Pi32v2. Le Brain actuel utilise un ESP32‑S3 Xtensa. L’émulateur doit donc exécuter les instructions Pi32v2 et reproduire les périphériques attendus par le firmware, dont le DAC, l’écran et les entrées MIDI. Le code de référence est [fm1-emu à la révision épinglée](https://github.com/joakimeriksson/fm1-emu/tree/364138f70a030d95d2003dbf16f5d191ffaffe01).
 
 ## Où la vitesse bloque
+
+La cible est le même ESP32‑S3 que dans le Modulox du banc. Felucca 1.8.4 produit la note et l’accord attendus directement sur la carte. Même à 60 MHz invités, le portage interprété demande environ 113 secondes réelles par seconde d’accord. La référence à 240 MHz invités et les mesures sur coprocesseur sont conservées pour comparer les moteurs.
 
 | Matériel et scénario | Temps invité | Temps réel | Résultat |
 |---|---:|---:|---|
@@ -51,6 +53,32 @@ Sur l’ESP32-S3 32/16, Felucca 1.8.4 a exécuté le scénario depuis le paquet 
 | Début de l’accord à 2,70 s | 757,24 s | 17 664 trames de relâchement, PCM `1e152b9b` |
 
 Les sept points atteints ont les mêmes cycles, trames, crêtes et empreintes LCD et PCM que sur ordinateur. La note seule a demandé 180,81 s pour 550 ms musicales, soit environ 329 fois le temps disponible. À la limite de 900 s, le S3 était à 3,141 s invitées, pendant l’accord, avec au minimum 4,83 Mio de PSRAM libre. Brain est revenu sur son build confirmé. La comparaison porte sur les échantillons calculés avant le DAC.
+
+### Accord sur le même S3 à 60 MHz invités
+
+L’ESP32‑S3 est resté à 240 MHz. Seule l’horloge du processeur FM‑1 émulé a été abaissée. La note et l’accord ont été comparés à une référence PC calculée à cette même horloge. Les empreintes changent avec la fréquence invitée.
+
+| Mesure sur Felucca 1.8.4 | Interpréteur | Avec accélération de la boucle de démarrage |
+|---|---:|---:|
+| Atteindre 600 ms invitées | 48,25 s | 4,69 s |
+| Atteindre l’appui C4 à 1,75 s | 139,20 s | 96,86 s |
+| Calculer les 550 ms de note | 61,41 s | 61,65 s |
+| Calculer les 1,2 s d’accord C4–E4–G4 | 135,23 s | 135,76 s |
+| Atteindre la fin du scénario à 4,5 s | 441,38 s | 401,06 s |
+
+L’accord a produit 52 864 trames stéréo, avec 52 781 trames différentes à gauche et à droite. Les empreintes PCM `23c6725d` et LCD `62402a5b` concordent sur ordinateur et sur le S3. Un gain de démarrage d’environ 43 s conserve donc presque entièrement le coût de la synthèse.
+
+Pour reproduire la variante accélérée, utiliser `FM1_PROBE_MHZ=60 FM1_STACK_COUNTER=1` avec `compact/build.sh`, puis le budget OTA de 900 s. La variante reconnaît trois instructions décodées qui incrémentent un compteur en RAM, le relisent via le pointeur de pile et bouclent jusqu’à une limite. Elle regroupe seulement les tours complets qui précèdent le prochain événement. Les accès aux périphériques, aux mots de code et les cas de débordement passent par le chemin habituel. Les neuf points de chaque essai sur carte concordent avec la référence PC et les deux retours au Brain d’origine ont été vérifiés. Sur ordinateur, les deux variantes ont également concordé aux 54 points de contrôle de Felucca 1.8.3, 1.8.4 et du V15, à 60 et 240 MHz.
+
+### Débit à viser sur le même chipset
+
+Avec `FM1_PROFILE=1 FM1_PROBE_MHZ=60`, la référence sur ordinateur compte les micro-opérations interprétées et les tentatives d’exécution en pas simple. La ligne `FM1 dispatch` précédant `guest_ms=3900` correspond à l’accord. Le compteur inclut les pas spéculatifs des sondes de boucle et regroupe les adresses par régions de 256 octets. Il mesure une fréquence de passage dans le code invité, distincte du temps hôte passé à chaque adresse.
+
+Cet accord a mobilisé 70 890 182 passages en 1,2 seconde invitée, répartis sur 278 régions. À 240 MHz invités, le même scénario en a mobilisé 282 264 119. À 60 MHz invités, un seul cœur hôte à 240 MHz dispose donc d’environ **4,06 cycles par passage**, avant les périphériques et l’audio. La région la plus fréquentée, à `0x02012400`, représente 6,05 % des passages à cette fréquence. Les dix premières en représentent 40,43 %.
+
+Pour un moteur de traduction native, le dernier essai a aussi mesuré la mémoire que l’allocateur ESP-IDF annonce comme exécutable. Lors de chaque dessin de l’écran, le plus grand bloc libre `MALLOC_CAP_EXEC | MALLOC_CAP_32BIT` mesurait **0 octet**, alors que le minimum de PSRAM libre sur l’essai était de 4,75 Mio. Ce résultat porte sur le profil de mémoire et l’image testés. Un prototype sur ce chipset peut partir de blocs Xtensa compilés dans l’image du banc et mesurer leur débit avant de concevoir le chargement d’un cache de traduction par firmware.
+
+Le critère pour juger un moteur Xtensa est de calculer en moins de 1,2 s les 52 864 trames de cet accord, avec les états LCD et PCM de la référence à 60 MHz. Une fois cette étape passée, le test matériel doit encore maintenir le débit I2S sans rupture et mesurer la latence MIDI. Le banc actuel vérifie les échantillons en mémoire.
 
 ### Banc avec coprocesseur
 

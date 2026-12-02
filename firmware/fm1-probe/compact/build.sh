@@ -51,6 +51,50 @@ for old, new in [
 core.write_text(source)
 PY
 
+if [[ ${FM1_STACK_COUNTER:-0} == 1 ]]; then
+    cp "$here/stack_counter.rs" "$workspace/crates/fm1-core/src/"
+    python3 - "$workspace/crates" <<'PY'
+from pathlib import Path
+import sys
+
+crates = Path(sys.argv[1])
+core = crates / "fm1-core/src/lib.rs"
+source = core.read_text()
+hooks = {
+    "pub trait Bus {": """mod stack_counter;
+
+pub trait Bus {
+    /// True for a plain data word whose intermediate stores have no observable effect.
+    fn ordinary_counter_word(&self, _address: u32) -> bool { false }
+""",
+    "            let limit = if stretch { bound } else { budget };": """            if !STRETCH && !COST && !careful && !outside && len == 3 && budget - n >= 6 {
+                let extra = u64::from(n != 0);
+                if let Some((ticks, next)) = stack_counter::run(self, bus, pc, start, budget - n, extra) {
+                    n += ticks;
+                    bus.add_ticks(u64::from(ticks) - 1 + extra);
+                    pc = next;
+                    continue;
+                }
+            }
+            let limit = if stretch { bound } else { budget };"""
+}
+for old, new in hooks.items():
+    assert source.count(old) == 1, old
+    source = source.replace(old, new)
+core.write_text(source)
+soc = crates / "fm1-soc/src/lib.rs"
+source = soc.read_text()
+marker = "impl Bus for Soc {"
+assert source.count(marker) == 1
+soc.write_text(source.replace(marker, marker + """
+    fn ordinary_counter_word(&self, address: u32) -> bool {
+        let offset = address.wrapping_sub(RAM_BASE);
+        address & 3 == 0 && u64::from(offset) + 4 <= self.ram.len() as u64 && !self.ram.is_code(offset)
+    }
+"""))
+PY
+fi
+
 mkdir "$out/probe"
 cp -r "$here/../src" "$out/probe/src"
 sed "s|{ git = .* }|{ path = \"$workspace/crates/fm1-soc\" }|" "$here/../Cargo.toml" > "$out/probe/Cargo.toml"

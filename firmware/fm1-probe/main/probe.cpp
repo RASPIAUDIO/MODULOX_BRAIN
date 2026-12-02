@@ -22,6 +22,8 @@ extern "C" int modulox_fm1_probe(const uint8_t*, size_t, unsigned, PresentFrame)
 namespace {
 constexpr size_t package_size = 610286;
 constexpr size_t transfer_chunk = 4096;
+constexpr uint32_t exec_caps = MALLOC_CAP_EXEC | MALLOC_CAP_32BIT;
+size_t smallest_exec_block_sample = SIZE_MAX;
 constexpr uint8_t felucca_sha[32] = {
     0xfd, 0xc3, 0x3a, 0xf1, 0x8a, 0x8a, 0xf6, 0x9a, 0x5c, 0x4a, 0x49, 0x0a, 0xfe, 0x94, 0xe1, 0x16,
     0xa5, 0xb4, 0x86, 0x60, 0x8e, 0xbb, 0x0a, 0x17, 0xec, 0xb6, 0xe5, 0x39, 0xee, 0x3c, 0x4e, 0xbe,
@@ -65,6 +67,7 @@ void draw_guest_frame(const uint16_t* pixels, size_t count, bool inverted)
 {
     constexpr int side = 240;
     if (count != side * side) return;
+    smallest_exec_block_sample = std::min(smallest_exec_block_sample, heap_caps_get_largest_free_block(exec_caps));
     display::bitmap((display::width - side) / 2, 0, side, side, pixels, inverted);
 }
 }
@@ -110,6 +113,10 @@ extern "C" void app_main()
     fflush(stdout);
     const int result = modulox_fm1_probe(package, package_size, FM1_PROBE_SECONDS, draw_guest_frame);
     heap_caps_free(package);
+    if (smallest_exec_block_sample != SIZE_MAX) {
+        printf("FM1 probe exec_heap_min=%u smallest_largest_exec_block_at_draw=%u\n",
+               unsigned(heap_caps_get_minimum_free_size(exec_caps)), unsigned(smallest_exec_block_sample));
+    }
     printf("FM1 probe result=%d min_internal=%u min_psram=%u min_stack_bytes=%u\n", result,
            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT)),
            unsigned(heap_caps_get_minimum_free_size(MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT)),
