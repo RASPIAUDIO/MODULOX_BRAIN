@@ -14,8 +14,13 @@ from serial.tools.list_ports import comports
 
 MODEL = "modulox-brain-s3-32m16m"
 PROJECT = b"modulox_sine_32m16m"
+BOARD_PROFILES = {
+    PROJECT: (MODEL, "ab-1.5m-32m-v1"),
+    b"modulox_sine": ("modulox-brain-s3", "ab-1.5m-v1"),
+}
 PROBE_VERSION = b"1.7.0-fm1-probe.1"
 LINK_VERSION = b"1.7.0-fm1-link.1"
+SERVICE_VERSION = b"1.7.0-fm1-bridge.1"
 ESPRESSIF = 0x303A
 BRAIN_CDC = 0x4009
 PROBE_CONSOLE = 0x1001
@@ -82,7 +87,7 @@ def send_package(console, package):
             raise RuntimeError(f"Felucca transfer {offset}: expected {wanted!r}, received {received!r}")
 
 
-def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None):
+def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None, restore=None, install=False):
     print("Probe staged. Waiting for the temporary console and Brain rollback.", flush=True)
     with_console = False
     result = None
@@ -119,10 +124,25 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                 if ready:
                     stream_started = True
                     try:
-                        result = subprocess.run([*stream, consoles[0]], timeout=85).returncode
+                        process = subprocess.run(
+                            [*stream, consoles[0]], timeout=85, capture_output=install, text=install
+                        )
+                        result = process.returncode
+                        if install:
+                            print(process.stdout, end="", flush=True)
+                            print(process.stderr, end="", file=sys.stderr, flush=True)
+                            if result == 0 and "FM1 service confirmed" in process.stdout.splitlines():
+                                print("The FM-1 bridge is now the selected OTA image. Brain remains available for rollback.", flush=True)
+                                return 0
+                            result = 1
                     except (OSError, subprocess.TimeoutExpired) as error:
                         print(f"FM1 stream error: {error}", flush=True)
                         result = 1
+                    if restore:
+                        try:
+                            subprocess.run([restore, "--restore-brain", consoles[0]], timeout=12, check=True)
+                        except (OSError, subprocess.SubprocessError) as error:
+                            print(f"Immediate rollback unavailable. Waiting for the safety timer. {error}", flush=True)
                 continue
             except SerialException:
                 continue
@@ -134,7 +154,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
             try:
                 with Serial(port.device, 115200, timeout=2, write_timeout=2) as serial:
                     current = info(serial)
-                if current.get("model") == MODEL and current.get("buildId") == previous["buildId"] and (
+                if current.get("model") == previous["model"] and current.get("buildId") == previous["buildId"] and (
                     current.get("running") == previous["running"] and current.get("pendingVerify") is False
                 ):
                     if not with_console:
@@ -149,10 +169,13 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True, help="Port of the connected 32/16 MiB Brain")
+    parser.add_argument("--port", required=True, help="Port of the connected Modulox Brain")
     parser.add_argument("--stream-executable", type=Path, help="Linux FM-1 probe executable for the USB link image")
     parser.add_argument("--web-port", type=int, help="Serve the playable web panel instead of the scripted benchmark")
     parser.add_argument("--web-data", type=Path, help="Persistent firmware directory for the web panel")
+    bridge_mode = parser.add_mutually_exclusive_group()
+    bridge_mode.add_argument("--service-trial", action="store_true", help="Test the reusable bridge while keeping Brain as the default")
+    bridge_mode.add_argument("--service-install", action="store_true", help="Confirm the bridge as the boot image after a healthy stream")
     parser.add_argument("image", type=Path)
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
@@ -167,8 +190,14 @@ def main():
     version = image[48:80].split(b"\0")[0]
     project = image[80:112].split(b"\0")[0]
     expected_version = LINK_VERSION if args.stream_executable else PROBE_VERSION
+    service_mode = args.service_trial or args.service_install
+    if service_mode:
+        if not args.web_port:
+            parser.error("A bridge trial or installation requires --web-port")
+        expected_version = SERVICE_VERSION
     if len(image) < 288 or image[0] != 0xE9 or image[12:14] != b"\x09\x00" or (
-        version != expected_version or project != PROJECT
+        version != expected_version or project not in BOARD_PROFILES
+        or (version == PROBE_VERSION and project != PROJECT)
     ):
         parser.error("Expected the dedicated FM-1 probe application image")
     stream = None
@@ -182,8 +211,13 @@ def main():
             stream = [
                 sys.executable, Path(__file__).with_name("control.py"), "--binary", executable,
                 "--package", args.package.resolve(), "--port", str(args.web_port),
-                "--data", args.web_data.resolve(), "--seconds", "69", "--device",
+                "--data", args.web_data.resolve(), "--seconds", "24" if args.service_install else "69",
             ]
+            if service_mode:
+                stream.append("--continuous")
+            if args.service_install:
+                stream.append("--commission")
+            stream.append("--device")
         else:
             stream = [executable, args.package.resolve(), "--link"]
 
@@ -195,7 +229,8 @@ def main():
                         if (port.vid, port.pid) == (ESPRESSIF, PROBE_CONSOLE)}
     with Serial(target.device, 115200, timeout=4, write_timeout=4) as serial:
         previous = info(serial)
-        if previous.get("model") != MODEL or previous.get("layout") != "ab-1.5m-32m-v1" or not (
+        expected_model, expected_layout = BOARD_PROFILES[project]
+        if previous.get("model") != expected_model or previous.get("layout") != expected_layout or not (
             previous.get("memoryOk") and previous.get("usbUpdate")
             and previous.get("pendingVerify") is False and previous.get("busy") is False
             and previous.get("running") in ("ota_0", "ota_1") and previous.get("slotBytes", 0) >= len(image)
@@ -204,7 +239,9 @@ def main():
         print(f"Using {target.device}, {previous['version']} in {previous['running']}.", flush=True)
         transfer(serial, image)
         time.sleep(2.5)  # Wait for the reboot commanded by FWEND.
-    return wait_for_rollback(previous, time.monotonic() + 140, initial_consoles, package, stream)
+    restore = args.stream_executable.resolve() if service_mode else None
+    deadline = time.monotonic() + (235 if restore else 140)
+    return wait_for_rollback(previous, deadline, initial_consoles, package, stream, restore, args.service_install)
 
 
 if __name__ == "__main__":

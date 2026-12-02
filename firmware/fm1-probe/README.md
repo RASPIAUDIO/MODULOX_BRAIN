@@ -1,4 +1,4 @@
-# Banc FM‑1 sur Modulox 32/16 Mio
+# FM‑1 sur Modulox
 
 Le banc utilise le noyau [fm1-emu](https://github.com/joakimeriksson/fm1-emu) à la révision `364138f70a030d95d2003dbf16f5d191ffaffe01`. Il charge le paquet [Felucca 1.8.4](https://github.com/hugelton/Felucca/releases/tag/v1.8.4) d’origine et mesure l’horloge invitée, le temps hôte et les sorties LCD et PCM sur le même scénario d’appuis. Le paquet vérifié porte le SHA-256 `fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe`. Pour le test d’exécution sur le S3, il est reçu en PSRAM après le démarrage du banc.
 
@@ -64,7 +64,9 @@ Le séquenceur de référence sur PC produit des groupes d’attaques espacés d
 
 Le haut-parleur est resté désactivé pendant le test du séquenceur et celui du jack. Pour l’essai au micro UMIK‑1, le banc l’a ensuite demandé à −24 dB. Le pilote du WM8960 a signalé un défaut lors du premier essai. Les deux essais suivants ont rapporté une activation correcte, dont un avec le même signal de 31,5 secondes. Les enregistrements au micro ne montrent pas les deux porteuses. Sans mesure analogique exploitable, l’origine des claquements et le fonctionnement acoustique du haut-parleur restent à confirmer.
 
-Le jack casque a ensuite été relié au Line In Realtek du PC. Une porteuse continue à 440 Hz, séparée par des silences, a été envoyée pendant 36 secondes. Les 1 587 600 trames correspondaient aux données soumises à I2S, sans perte. Sur les deux canaux du Line In, une perturbation à 50 Hz domine et environ 30 % des échantillons saturent, même pendant les silences. En débranchant le câble côté Modulox, la composante à 50 Hz passe de −4,2 à environ −47,5 dBFS et l’écrêtage disparaît. Il reste à comparer avec l’USB et le jack sur le même PC pour isoler l’origine de la perturbation.
+Le jack casque a ensuite été relié au Line In Realtek du PC. Une porteuse continue à 440 Hz, séparée par des silences, a été envoyée pendant 36 secondes. Les 1 587 600 trames correspondaient aux données soumises à I2S, sans perte. Sur les deux canaux du Line In, une perturbation à 50 Hz domine et environ 30 % des échantillons saturent, même pendant les silences. En débranchant le câble côté Modulox, la composante à 50 Hz passe de −4,2 à environ −47,5 dBFS et l’écrêtage disparaît.
+
+Avec l’USB et le Line In sur le même PC, la capture retrouve les notes MIDI à 329,6 Hz et 440 Hz de Brain, sans écrêtage. Le pont a ensuite restitué 811 440 trames d’un étalon stéréo suivi du signal d’un accord de Felucca, sans perte ni erreur I2S. Le Line In a détecté le 440 Hz injecté sur le premier canal PCM et le 660 Hz sur le second. Ils arrivent respectivement sur les canaux 2 et 1 de cette capture. L’origine de cette permutation reste à établir. La fondamentale à 261,63 Hz et sa première harmonique à 523,25 Hz se retrouvent dans le signal Felucca capté. Aucun échantillon de cette capture n’écrête.
 
 ## Lecteur piloté depuis le navigateur
 
@@ -88,6 +90,40 @@ python3 run_ota.py --port /dev/ttyACM0 --stream-executable ./modulox-fm1-probe \
 Cette session de table démarre le paquet indiqué, puis rend le boîtier au Brain confirmé après environ 70 secondes. Pour changer de paquet sur ce banc physique, relancer une session avec le nouveau paquet pris en charge par le lanceur. La façade sans boîtier permet de changer de paquet directement et sert l’aperçu LCD. L’installation permanente du pont et le réglage de la cadence USB pour une session prolongée restent à valider.
 
 Sur le Pi 5 et le Modulox 32/16, les requêtes de la façade ont déclenché un accord tenu, un pas d’encodeur et un aller-retour Note On / Note Off. Le boîtier a traité 3 037 440 trames stéréo sans manque ni erreur I2S et 145 bandes LCD. La correspondance PCM et le retour à Brain `1.7.0-dev.1` ont été vérifiés. Le câble analogique était débranché pendant ce test.
+
+## Pont réutilisable et lancement automatique
+
+L’image `FM1_LINK_SERVICE` garde l’I2S actif entre deux lecteurs. Le Pi mesure le nombre de trames en attente sur le S3 quatre fois par seconde et corrige son débit pour suivre l’horloge I2S. Le lecteur prépare une seconde de PCM sur le Pi pour couvrir les premières compilations du JIT. Il charge d’abord 6 144 trames dans le Modulox et cadence le reste sans écarter de trames. La boucle vise ensuite une réserve mesurée d’environ 3 584 trames. Le test unitaire simule dix minutes avec des écarts allant jusqu’à ±1 600 ppm.
+
+```sh
+idf.py -C firmware/fm1-probe -B /chemin/build-bridge-32 \
+  -D SDKCONFIG=/chemin/sdkconfig-bridge-32 \
+  -D FM1_LINK_SERVICE=ON -D MODULOX_MODEL=s3-32m16m build
+idf.py -C firmware/fm1-probe -B /chemin/build-bridge-16 \
+  -D SDKCONFIG=/chemin/sdkconfig-bridge-16 \
+  -D FM1_LINK_SERVICE=ON -D MODULOX_MODEL=s3-16m8m build
+```
+
+Le 16/8 produit `modulox_sine.bin` avec la flash DIO de 16 Mio et sa table de partitions d’origine. Le 32/16 produit `modulox_sine_32m16m.bin` pour la flash octale de 32 Mio. Le banc refuse d’envoyer une image quand son identifiant ou sa disposition ne correspond pas au boîtier.
+
+```sh
+# Essai de changement de firmware, puis retour au Brain
+python3 run_ota.py --service-trial --port /dev/ttyACM0 \
+  --stream-executable ./modulox-fm1-probe --web-port 8765 --web-data ./firmwares \
+  modulox_sine_32m16m.bin felucca-1.8.4.fwsc
+```
+
+L’option explicite `--service-install` à la place de `--service-trial` fait du pont l’image de démarrage quand l’essai confirme le flux USB. Brain reste dans l’autre slot. Une fois le lecteur arrêté, `modulox-fm1-probe --restore-brain /dev/ttyACM0` demande son retour. Le pont propose aussi la restauration par appui simultané de deux secondes sur les boutons gauche et droite du Modulox. Le firmware garde son écran d’attente et remplit l’I2S de silence lorsque son hôte est déconnecté.
+
+Lancer `control.py` avec `--continuous --device <chemin-du-pont>` pour retrouver le dernier paquet et relancer le lecteur quand le pont réapparaît. L’unité `modulox-fm1.service` attend l’exécutable et les fichiers de la façade dans `~/.local/lib/modulox-fm1`, ainsi qu’un lien `~/.local/share/modulox-fm1/bridge` vers le port stable sous `/dev/serial/by-id`. Copier l’unité sous `~/.config/systemd/user` et activer le service utilisateur pour une installation destinée à démarrer seule. Un gestionnaire utilisateur actif au démarrage du Pi permet l’exécution sans ouverture de session.
+
+L’accès depuis un autre ordinateur peut utiliser un tunnel SSH autorisé ou une adresse HTTPS sur le réseau. Pour cette seconde option, passer `--bind <IP-du-Pi> --https-origin https://<nom-du-pi>:8765 --certificate <certificat> --private-key <clé> --token-file <fichier>`. Le certificat doit être approuvé par le navigateur et correspondre au nom utilisé. Le navigateur demande l’identifiant `modulox` et la chaîne contenue dans le fichier, qui doit compter au moins 24 caractères ASCII imprimables. Le service reste local par défaut.
+
+Sur le Pi 5, [Felucca 1.8.3](https://github.com/hugelton/Felucca/releases/tag/v1.8.3) et le [M‑VAVE V15](https://github.com/m-vave/fm1_open) ont aussi exécuté les 4,5 secondes du scénario avec LCD et PCM, en respectivement 3,15 et 3,84 secondes. Les 18 points de contrôle concordent avec la référence x86-64. Le V15 a utilisé son paquet de mise à jour relayé par le [Firmware Hub](https://thefirmwarehub.com/fw/mvave/FM-1_015.fwsc), empreinte SHA‑256 `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a`.
+
+Sur le pont réutilisable du 32/16, Felucca 1.8.4 a envoyé 887 936 trames. Le V15 a ensuite démarré à froid sur le même pont et envoyé 2 072 896 trames. Les empreintes PCM entre émetteur et récepteur concordent et les deux sessions ont terminé sans trame manquante ni erreur I2S. Les réserves mesurées étaient de 3 456 à 3 840 trames pour Felucca et de 3 200 à 3 840 pour le V15. Le banc a vérifié le retour au même Brain.
+
+Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, puis lancé le lecteur par un service systemd utilisateur temporaire sur le Pi 5. Le lecteur a ouvert automatiquement son dernier paquet Felucca 1.8.4 et répondu à un appui maintenu. La session a duré 125 secondes. À 115 secondes, le compteur logiciel était toujours à zéro trame manquante et la réserve mesurée était de 3 456 trames. Le service a terminé avec une vérification PCM et I2S réussie. Le test a ensuite restauré le build Brain d’origine dans `ota_0`. L’unité durable est fournie pour installation.
 
 ## Décision pour la suite
 

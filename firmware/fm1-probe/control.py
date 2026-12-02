@@ -2,17 +2,22 @@
 """Local web controller for the native FM-1 player."""
 
 import argparse
+import base64
 import fcntl
 import hashlib
+import hmac
+import ipaddress
 import json
 import os
 import re
 import signal
+import ssl
 import subprocess
 import tempfile
-import threading
+import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from urllib.parse import urlsplit
 
 
 PACKAGE_LIMIT = 16 * 1024 * 1024
@@ -59,7 +64,7 @@ def command(value):
 
 
 class Player:
-    def __init__(self, binary, data, runtime, device):
+    def __init__(self, binary, data, runtime, device, continuous=False, commission=False):
         self.binary = binary
         self.data = data
         self.runtime = runtime
@@ -68,6 +73,9 @@ class Player:
         self.session = None
         self.active = None
         self.hardware_used = False
+        self.continuous = continuous
+        self.commission = commission
+        self.started_at = 0.0
 
     def firmware(self, digest):
         if not isinstance(digest, str) or not DIGEST.fullmatch(digest):
@@ -106,7 +114,7 @@ class Player:
             raise ValueError("Firmware introuvable")
         if self.active == digest and self.process is not None and self.process.poll() is None:
             return
-        if self.device and self.hardware_used:
+        if self.device and self.hardware_used and not self.continuous:
             raise ValueError("Le banc USB demande un nouveau démarrage pour changer de firmware")
         self.stop()
         self.session = Path(tempfile.mkdtemp(prefix="player-", dir=self.runtime))
@@ -115,6 +123,8 @@ class Player:
         ]
         if self.device:
             arguments.append(self.device)
+        if self.commission:
+            arguments.append("--commission")
         with (self.session / "player.log").open("wb") as log:
             self.process = subprocess.Popen(
                 arguments, stdin=subprocess.PIPE, stdout=log, stderr=subprocess.STDOUT
@@ -122,7 +132,13 @@ class Player:
         os.set_blocking(self.process.stdin.fileno(), False)
         self.active = digest
         self.hardware_used = self.device is not None
+        self.started_at = time.monotonic()
         atomic_write(self.data / "last", digest.encode("ascii"))
+
+    def reconnect(self):
+        if (self.continuous and not self.commission and self.active and self.process.poll() is not None
+                and time.monotonic() - self.started_at >= 3 and Path(self.device).exists()):
+            self.select(self.active)
 
     def stop(self):
         if self.process is None:
@@ -153,7 +169,8 @@ class Player:
         if self.active:
             status = self.session / "status.json"
             if running and status.is_file():
-                view.update(json.loads(status.read_bytes()), starting=False)
+                state = json.loads(status.read_bytes())
+                view.update(state, starting=not state["running"])
             elif not running:
                 log = self.session / "player.log"
                 with log.open("rb") as source:
@@ -181,22 +198,32 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'")
+        if code == 401:
+            self.send_header("WWW-Authenticate", 'Basic realm="Modulox FM-1", charset="UTF-8"')
         self.end_headers()
         self.wfile.write(payload)
 
-    def allowed(self, write=False):
+    def authorize(self, write=False):
         host = self.headers.get("Host")
         # Also validate Host for localhost connections, including an SSH port forward.
         if host not in self.server.hosts:
+            self.respond(403, {"error": "Origine refusée"}, "application/json")
             return False
-        return not write or (
+        if self.server.authorization and not hmac.compare_digest(
+            self.headers.get("Authorization", "").encode("latin-1"), self.server.authorization
+        ):
+            self.respond(401, {"error": "Authentification requise"}, "application/json")
+            return False
+        if write and not (
             self.headers.get("X-Modulox") == "1"
-            and self.headers.get("Origin") in (None, f"http://{host}")
-        )
+            and self.headers.get("Origin") in (None, f"{self.server.scheme}://{host}")
+        ):
+            self.respond(403, {"error": "Origine refusée"}, "application/json")
+            return False
+        return True
 
     def do_GET(self):
-        if not self.allowed():
-            self.respond(403, {"error": "Origine refusée"}, "application/json")
+        if not self.authorize():
             return
         player = self.server.player
         if self.path in ASSETS:
@@ -214,8 +241,7 @@ class Handler(BaseHTTPRequestHandler):
             self.respond(404, {"error": "Page indisponible"}, "application/json")
 
     def do_POST(self):
-        if not self.allowed(write=True):
-            self.respond(403, {"error": "Origine refusée"}, "application/json")
+        if not self.authorize(write=True):
             return
         player = self.server.player
         kind = "application/json"
@@ -253,15 +279,70 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
 
+class LocalServer(HTTPServer):
+    tls = None
+    scheme = "http"
+    authorization = None
+
+    def get_request(self):
+        connection, address = super().get_request()
+        if self.tls:
+            connection.settimeout(4)
+            try:
+                connection = self.tls.wrap_socket(connection, server_side=True)
+            except OSError:
+                connection.close()
+                raise
+        return connection, address
+
+
+def configure_server(server, args, parser):
+    credentials = (args.https_origin, args.certificate, args.private_key, args.token_file)
+    if not any(credentials) and ipaddress.IPv4Address(args.bind).is_loopback:
+        server.hosts = {f"{host}:{server.server_port}" for host in (args.bind, "localhost")}
+        return
+    if not all(credentials):
+        parser.error("Remote access requires --https-origin, --certificate, --private-key and --token-file")
+    try:
+        origin = urlsplit(args.https_origin)
+        if (
+            origin.scheme != "https" or not origin.hostname or origin.username is not None
+            or origin.path or origin.query or origin.fragment or (origin.port or 443) != server.server_port
+        ):
+            raise ValueError("The HTTPS origin must name this server and port, without a path")
+        password = args.token_file.read_text(encoding="utf-8").strip()
+        if len(password) < 24 or not password.isascii() or not password.isprintable():
+            raise ValueError("Use a token of at least 24 printable ASCII characters")
+        server.authorization = b"Basic " + base64.b64encode(("modulox:" + password).encode("ascii"))
+        server.tls = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        server.tls.minimum_version = ssl.TLSVersion.TLSv1_2
+        server.tls.load_cert_chain(args.certificate, args.private_key)
+        server.scheme = "https"
+        server.hosts = {origin.netloc}
+    except (OSError, ValueError) as error:
+        parser.error(str(error))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--data", type=Path, default=Path.home() / ".local/share/modulox-fm1")
     parser.add_argument("--port", type=int, default=8765)
+    parser.add_argument("--bind", type=ipaddress.IPv4Address, default="127.0.0.1")
+    parser.add_argument("--https-origin", help="Trusted origin for optional network access")
+    parser.add_argument("--certificate", type=Path)
+    parser.add_argument("--private-key", type=Path)
+    parser.add_argument("--token-file", type=Path)
     parser.add_argument("--device", help="USB serial console of an active Modulox link")
+    parser.add_argument("--continuous", action="store_true", help="Keep a reusable USB bridge active")
+    parser.add_argument("--commission", action="store_true", help="Confirm an already staged, verified USB bridge")
     parser.add_argument("--package", type=Path, help="Import and start a local package")
     parser.add_argument("--seconds", type=int, help="Stop after a timed USB bench session")
     args = parser.parse_args()
+    if args.continuous and not args.device:
+        parser.error("--continuous requires --device")
+    if args.commission and not args.continuous:
+        parser.error("--commission requires --continuous")
     args.data.mkdir(parents=True, exist_ok=True)
     runtime_base = "/dev/shm" if Path("/dev/shm").is_dir() else None
     with (args.data / "launcher.lock").open("a") as lock, tempfile.TemporaryDirectory(
@@ -271,28 +352,28 @@ def main():
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             parser.exit(1, "Un lecteur utilise déjà ce dossier de sauvegarde.\n")
-        player = Player(args.binary.resolve(), args.data.resolve(), Path(runtime), args.device)
-        with HTTPServer(("127.0.0.1", args.port), Handler) as server:
+        player = Player(
+            args.binary.resolve(), args.data.resolve(), Path(runtime), args.device, args.continuous, args.commission
+        )
+        with LocalServer((str(args.bind), args.port), Handler) as server:
             server.player = player
-            server.hosts = {f"{host}:{server.server_port}" for host in ("127.0.0.1", "localhost")}
+            configure_server(server, args, parser)
             signal.signal(signal.SIGTERM, lambda *_: signal.raise_signal(signal.SIGINT))
-            timer = None
             try:
                 if args.package:
                     player.select(player.install(args.package.name, args.package.read_bytes()))
                 elif (player.data / "last").is_file():
                     player.select((player.data / "last").read_text().strip())
-                print(f"Modulox FM-1 control: http://127.0.0.1:{server.server_port}", flush=True)
-                if args.seconds:
-                    timer = threading.Timer(args.seconds, server.shutdown)
-                    timer.daemon = True
-                    timer.start()
-                server.serve_forever()
+                address = args.https_origin or f"http://{args.bind}:{server.server_port}"
+                print(f"Modulox FM-1 control: {address}", flush=True)
+                deadline = time.monotonic() + args.seconds if args.seconds else None
+                server.timeout = 0.25
+                while deadline is None or time.monotonic() < deadline:
+                    player.reconnect()
+                    server.handle_request()
             except KeyboardInterrupt:
                 pass
             finally:
-                if timer:
-                    timer.cancel()
                 result = player.stop()
             return result
 

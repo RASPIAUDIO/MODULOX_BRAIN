@@ -2,6 +2,7 @@
 #include "display.h"
 #include "firmware_update.h"
 
+#include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
 #include "esp_ota_ops.h"
@@ -22,17 +23,28 @@ constexpr unsigned block_frames = 256;
 constexpr unsigned block_bytes = frame_bytes * block_frames;
 constexpr unsigned prefill_bytes = 2048 * frame_bytes;
 constexpr unsigned buffer_bytes = 8192 * frame_bytes;
+#ifdef FM1_LINK_SERVICE
+constexpr bool service = true;
+#else
+constexpr bool service = false;
+#endif
 
 StreamBufferHandle_t audio_queue;
 TaskHandle_t receiver;
+TaskHandle_t audio_worker;
 std::atomic<bool> end_audio{false};
-unsigned sent_frames;
-unsigned missing_frames;
-unsigned write_errors;
-unsigned peak_left;
-unsigned peak_right;
-unsigned different_frames;
-uint32_t audio_hash;
+esp_timer_handle_t deadline;
+struct AudioStats {
+    uint64_t sent_frames = 0;
+    uint64_t missing_frames = 0;
+    uint32_t write_errors = 0;
+    unsigned peak_left = 0;
+    unsigned peak_right = 0;
+    uint64_t different_frames = 0;
+    uint32_t hash = 0;
+};
+AudioStats completed;
+std::atomic<bool> device_audio_ok{true};
 alignas(4) uint16_t payload[side * stripe_height];
 
 void return_to_brain(void*)
@@ -40,40 +52,69 @@ void return_to_brain(void*)
     if (esp_ota_mark_app_invalid_rollback_and_reboot() != ESP_OK) esp_restart();
 }
 
+void recovery_buttons(void*)
+{
+    unsigned held_ms = 0;
+    for (;;) {
+        const bool held = gpio_get_level(GPIO_NUM_12) == 0 && gpio_get_level(GPIO_NUM_38) == 0;
+        held_ms = held ? held_ms + 25 : 0;
+        if (held_ms >= 2000 && esp_ota_check_rollback_is_possible()) return_to_brain(nullptr);
+        vTaskDelay(pdMS_TO_TICKS(25));
+    }
+}
+
 void audio_task(void*)
 {
     const auto channel = start_i2s(44100, block_frames);
     xTaskNotifyGive(receiver);
     bool playing = false;
+    bool session = false;
+    AudioStats stats{};
     for (;;) {
+        if (ulTaskNotifyTake(pdTRUE, 0) != 0) {
+            stats = {};
+            device_audio_ok.store(true, std::memory_order_relaxed);
+            session = true;
+            playing = false;
+            xTaskNotifyGive(receiver);
+        }
         int16_t block[block_bytes / sizeof(int16_t)]{};
-        const bool ending = end_audio.load(std::memory_order_acquire);
-        const size_t available = xStreamBufferBytesAvailable(audio_queue);
-        if (ending && available == 0) break;
-        if (available >= prefill_bytes || ending) playing = true;
-        if (playing) {
-            const auto bytes = xStreamBufferReceive(audio_queue, block, sizeof(block), 0);
-            sent_frames += bytes / frame_bytes;
-            if (!ending) missing_frames += (sizeof(block) - bytes) / frame_bytes;
-            for (size_t sample = 0; sample < bytes / sizeof(int16_t); sample += 2) {
-                const int left = block[sample];
-                const int right = block[sample + 1];
-                const unsigned abs_left = left < 0 ? -left : left;
-                const unsigned abs_right = right < 0 ? -right : right;
-                if (abs_left > peak_left) peak_left = abs_left;
-                if (abs_right > peak_right) peak_right = abs_right;
-                different_frames += left != right;
-                audio_hash = (audio_hash << 5 | audio_hash >> 27) ^ uint16_t(left);
-                audio_hash = (audio_hash << 5 | audio_hash >> 27) ^ uint16_t(right);
+        if (session) {
+            const bool ending = end_audio.load(std::memory_order_acquire);
+            const size_t available = xStreamBufferBytesAvailable(audio_queue);
+            if (ending && available == 0) {
+                completed = stats;
+                session = false;
+                xTaskNotifyGive(receiver);
+            } else {
+                if (available >= prefill_bytes || ending) playing = true;
+                if (playing) {
+                    const auto bytes = xStreamBufferReceive(audio_queue, block, sizeof(block), 0);
+                    stats.sent_frames += bytes / frame_bytes;
+                    if (!ending && bytes != sizeof(block)) {
+                        stats.missing_frames += (sizeof(block) - bytes) / frame_bytes;
+                        device_audio_ok.store(false, std::memory_order_relaxed);
+                    }
+                    for (size_t sample = 0; sample < bytes / sizeof(int16_t); sample += 2) {
+                        const int left = block[sample];
+                        const int right = block[sample + 1];
+                        const unsigned abs_left = left < 0 ? -left : left;
+                        const unsigned abs_right = right < 0 ? -right : right;
+                        if (abs_left > stats.peak_left) stats.peak_left = abs_left;
+                        if (abs_right > stats.peak_right) stats.peak_right = abs_right;
+                        stats.different_frames += left != right;
+                        stats.hash = (stats.hash << 5 | stats.hash >> 27) ^ uint16_t(left);
+                        stats.hash = (stats.hash << 5 | stats.hash >> 27) ^ uint16_t(right);
+                    }
+                }
             }
         }
         size_t written = 0;
         if (i2s_channel_write(channel, block, sizeof(block), &written, 100) != ESP_OK || written != sizeof(block)) {
-            ++write_errors;
+            ++stats.write_errors;
+            device_audio_ok.store(false, std::memory_order_relaxed);
         }
     }
-    xTaskNotifyGive(receiver);
-    vTaskDelete(nullptr);
 }
 
 bool read_exact(void* target, size_t length)
@@ -93,9 +134,9 @@ bool wait_for_host()
     constexpr uint8_t hello[] = {'F', '1', 0, 0, 0, 0};
     const auto deadline = esp_timer_get_time() + 20000000;
     unsigned matched = 0;
-    while (esp_timer_get_time() < deadline) {
-        puts("\nFM1 link ready");
-        fflush(stdout);
+    while (service || esp_timer_get_time() < deadline) {
+        constexpr char ready[] = "\nFM1 link ready\n";
+        usb_serial_jtag_write_bytes(ready, sizeof(ready) - 1, pdMS_TO_TICKS(20));
         const auto next_announcement = esp_timer_get_time() + 1000000;
         while (esp_timer_get_time() < next_announcement) {
             uint8_t byte;
@@ -109,49 +150,25 @@ bool wait_for_host()
     }
     return false;
 }
-}
 
-bool firmware_update_active() { return false; }
-
-extern "C" void app_main()
+void run_session()
 {
-    const auto* running = esp_ota_get_running_partition();
-    esp_ota_img_states_t state;
-    if (!running || esp_ota_get_state_partition(running, &state) != ESP_OK ||
-        state != ESP_OTA_IMG_PENDING_VERIFY || !esp_ota_check_rollback_is_possible()) {
-        puts("FM1 link requires a pending OTA boot with a valid rollback image");
-        return;
-    }
-    esp_timer_handle_t deadline;
-    esp_timer_create_args_t alarm{};
-    alarm.callback = return_to_brain;
-    alarm.name = "fm1_link_rollback";
-    ESP_ERROR_CHECK(esp_timer_create(&alarm, &deadline));
-    ESP_ERROR_CHECK(esp_timer_start_once(deadline, 120000000));
-
-    vTaskDelay(pdMS_TO_TICKS(2500));
-    usb_serial_jtag_driver_config_t serial = {.tx_buffer_size = 4096, .rx_buffer_size = 16384};
-    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&serial));
-    usb_serial_jtag_vfs_use_driver();
-    display::init();
     display::heading("FM-1 USB");
-    receiver = xTaskGetCurrentTaskHandle();
-    audio_queue = xStreamBufferCreate(buffer_bytes, 1);
-    if (!audio_queue ||
-        xTaskCreatePinnedToCore(audio_task, "fm1_link_audio", 4096, nullptr, 5, nullptr, 1) != pdPASS ||
-        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)) == 0) {
+    if (!wait_for_host()) return;
+    end_audio.store(false, std::memory_order_release);
+    xTaskNotifyGive(audio_worker);
+    if (ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)) == 0) {
         return_to_brain(nullptr);
         return;
     }
-    start_headphone_codec();
-    set_headphone_volume(63);
     unsigned stripes = 0;
-    unsigned received_frames = 0;
+    uint64_t received_frames = 0;
     unsigned peak_queue = 0;
     bool complete = false;
     bool speaker_requested = false;
-    if (!wait_for_host()) goto finished;
     display::text(0, 0, display::width, display::height, {}, 1, 0, 0);
+    puts(service ? "FM1 flow service" : "FM1 flow bench");
+    if (service) puts(deadline ? "FM1 bridge pending" : "FM1 bridge active");
     puts("FM1 link started");
     fflush(stdout);
     for (;;) {
@@ -189,6 +206,39 @@ extern "C" void app_main()
                 stop_speaker();
             }
             break;
+        case 5: {
+            if (length || row) goto finished;
+            char feedback[48];
+            const int size = snprintf(feedback, sizeof(feedback), "FM1 queue=%u\n",
+                unsigned(xStreamBufferBytesAvailable(audio_queue) / frame_bytes));
+            usb_serial_jtag_write_bytes(feedback, size, pdMS_TO_TICKS(5));
+            break;
+        }
+        case 6:
+            if (!service || length || row > 2) goto finished;
+            if (row == 0) {
+                if (esp_ota_check_rollback_is_possible()) {
+                    puts("FM1 returning to Brain");
+                    fflush(stdout);
+                    vTaskDelay(pdMS_TO_TICKS(350));
+                    return_to_brain(nullptr);
+                }
+            } else if (row == 2) {
+                if (!deadline) {
+                    puts("FM1 rebooting bridge");
+                    fflush(stdout);
+                    vTaskDelay(pdMS_TO_TICKS(350));
+                    esp_restart();
+                }
+            } else if (deadline && received_frames >= 220500 &&
+                stripes > 0 && device_audio_ok.load(std::memory_order_relaxed) &&
+                esp_ota_mark_app_valid_cancel_rollback() == ESP_OK) {
+                esp_timer_stop(deadline);
+                deadline = nullptr;
+                puts("FM1 service confirmed");
+                fflush(stdout);
+            }
+            break;
         default:
             goto finished;
         }
@@ -204,14 +254,66 @@ finished:
     stop_speaker();
     const bool speaker_ok = !speaker_requested ||
         (speaker.available && !speaker.fault && speaker.output == SpeakerOutput::stereo);
-    const bool ok = complete && received_frames == sent_frames && missing_frames == 0 &&
-        write_errors == 0 && stripes > 0 && different_frames > 0 && speaker_ok;
-    printf("FM1 link result=%d received_frames=%u sent_frames=%u missing_frames=%u i2s_errors=%u "
-           "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%u pcm=%08lx speaker=%u speaker_fault=%u\n",
-           ok ? 0 : 1, received_frames, sent_frames, missing_frames, write_errors, stripes, peak_queue,
-           peak_left, peak_right, different_frames, static_cast<unsigned long>(audio_hash),
+    const bool ok = complete && received_frames == completed.sent_frames && completed.missing_frames == 0 &&
+        completed.write_errors == 0 && (service || (stripes > 0 && completed.different_frames > 0)) && speaker_ok;
+    printf("FM1 link result=%d received_frames=%llu sent_frames=%llu missing_frames=%llu i2s_errors=%u "
+           "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%llu pcm=%08lx speaker=%u speaker_fault=%u\n",
+           ok ? 0 : 1, static_cast<unsigned long long>(received_frames),
+           static_cast<unsigned long long>(completed.sent_frames),
+           static_cast<unsigned long long>(completed.missing_frames), unsigned(completed.write_errors),
+           stripes, peak_queue, completed.peak_left, completed.peak_right,
+           static_cast<unsigned long long>(completed.different_frames), static_cast<unsigned long>(completed.hash),
            unsigned(speaker.output), unsigned(speaker.fault));
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(1200));
+}
+}
+
+bool firmware_update_active() { return false; }
+
+extern "C" void app_main()
+{
+    const auto* running = esp_ota_get_running_partition();
+    esp_ota_img_states_t state;
+    if (!running || esp_ota_get_state_partition(running, &state) != ESP_OK ||
+        (state != ESP_OTA_IMG_PENDING_VERIFY && !(service && state == ESP_OTA_IMG_VALID)) ||
+        !esp_ota_check_rollback_is_possible()) {
+        puts("FM1 receiver requires an OTA slot with a valid Brain rollback image");
+        return;
+    }
+    if (state == ESP_OTA_IMG_PENDING_VERIFY) {
+        esp_timer_create_args_t alarm{};
+        alarm.callback = return_to_brain;
+        alarm.name = "fm1_link_rollback";
+        ESP_ERROR_CHECK(esp_timer_create(&alarm, &deadline));
+        ESP_ERROR_CHECK(esp_timer_start_once(deadline, service ? 210000000 : 120000000));
+    }
+    if (service) {
+        gpio_config_t buttons{};
+        buttons.pin_bit_mask = (1ULL << GPIO_NUM_12) | (1ULL << GPIO_NUM_38);
+        buttons.mode = GPIO_MODE_INPUT;
+        buttons.pull_up_en = GPIO_PULLUP_ENABLE;
+        ESP_ERROR_CHECK(gpio_config(&buttons));
+        ESP_ERROR_CHECK(xTaskCreatePinnedToCore(recovery_buttons, "fm1_restore", 4096, nullptr, 3,
+            nullptr, 0) == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
+    }
+    vTaskDelay(pdMS_TO_TICKS(2500));
+    usb_serial_jtag_driver_config_t serial = {.tx_buffer_size = 4096, .rx_buffer_size = 16384};
+    ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&serial));
+    usb_serial_jtag_vfs_use_driver();
+    display::init();
+    receiver = xTaskGetCurrentTaskHandle();
+    audio_queue = xStreamBufferCreate(buffer_bytes, 1);
+    if (!audio_queue ||
+        xTaskCreatePinnedToCore(audio_task, "fm1_link_audio", 4096, nullptr, 5, &audio_worker, 1) != pdPASS ||
+        ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(1000)) == 0) {
+        return_to_brain(nullptr);
+        return;
+    }
+    start_headphone_codec();
+    set_headphone_volume(63);
+    do {
+        run_session();
+    } while (service);
     return_to_brain(nullptr);
 }

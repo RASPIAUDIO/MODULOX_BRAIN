@@ -1,14 +1,22 @@
 use std::fs::{File, OpenOptions};
-use std::io::{BufRead, BufReader, Write};
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::Command;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{mpsc, Arc};
+use std::thread;
 use std::time::{Duration, Instant};
 
 const STRIPE_PIXELS: usize = 240 * 8;
 const STRIPES: usize = 30;
 
 pub struct Link {
-    port: BufReader<File>,
+    port: File,
+    replies: mpsc::Receiver<String>,
+    done: Arc<AtomicBool>,
+    flow: bool,
+    pub reusable: bool,
+    pub confirmed: bool,
     packet: Vec<u8>,
     lcd: Vec<u16>,
     known: [bool; STRIPES],
@@ -33,8 +41,41 @@ impl Link {
             .write(true)
             .open(path)
             .map_err(|error| error.to_string())?;
+        let reader = port.try_clone().map_err(|error| error.to_string())?;
+        let (sender, replies) = mpsc::sync_channel(64);
+        let done = Arc::new(AtomicBool::new(false));
+        let stop = done.clone();
+        thread::spawn(move || {
+            let mut reader = reader;
+            let mut buffer = [0; 256];
+            let mut line = Vec::with_capacity(256);
+            while !stop.load(Ordering::Relaxed) {
+                let count = match reader.read(&mut buffer) {
+                    Ok(count) => count,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => break,
+                };
+                for &byte in &buffer[..count] {
+                    if byte == b'\n' {
+                        if let Ok(text) = std::str::from_utf8(&line) {
+                            if let Some((_, reply)) = text.split_once("FM1 ") {
+                                let _ = sender.try_send(reply.trim_end().to_owned());
+                            }
+                        }
+                        line.clear();
+                    } else if line.len() < 1024 {
+                        line.push(byte);
+                    }
+                }
+            }
+        });
         Ok(Self {
-            port: BufReader::new(port),
+            port,
+            replies,
+            done,
+            flow: false,
+            reusable: false,
+            confirmed: false,
             packet: Vec::with_capacity(2 * STRIPE_PIXELS),
             lcd: vec![0; STRIPE_PIXELS * STRIPES],
             known: [false; STRIPES],
@@ -46,7 +87,7 @@ impl Link {
 
     fn send(&mut self, message: u8, value: u8) -> Result<(), String> {
         let length = (self.packet.len() as u16).to_le_bytes();
-        let port = self.port.get_mut();
+        let port = &mut self.port;
         port.write_all(&[b'F', b'1', message, value, length[0], length[1]])
             .and_then(|()| port.write_all(&self.packet))
             .map_err(|error| error.to_string())?;
@@ -57,16 +98,53 @@ impl Link {
     pub fn start(&mut self) -> Result<(), String> {
         self.send(0, 0)?;
         let deadline = Instant::now() + Duration::from_secs(5);
-        while Instant::now() < deadline {
-            let mut line = Vec::new();
-            self.port
-                .read_until(b'\n', &mut line)
-                .map_err(|error| error.to_string())?;
-            if line.ends_with(b"FM1 link started\n") || line.ends_with(b"FM1 link started\r\n") {
+        while let Ok(line) = self
+            .replies
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            if line.starts_with("flow ") {
+                self.flow = true;
+                self.reusable = line == "flow service";
+            } else if line == "bridge active" {
+                self.confirmed = true;
+            } else if line == "link started" {
                 return Ok(());
             }
         }
         Err("Missing start acknowledgement from the Modulox".into())
+    }
+
+    pub fn request_queue(&mut self) -> Result<(), String> {
+        if self.flow {
+            self.send(5, 0)?;
+        }
+        Ok(())
+    }
+
+    pub fn queue_depth(&mut self) -> Option<u32> {
+        let mut latest = None;
+        for line in self.replies.try_iter() {
+            if line == "service confirmed" {
+                self.confirmed = true;
+                println!("FM1 {line}");
+            }
+            if let Some(depth) = line
+                .strip_prefix("queue=")
+                .and_then(|value| value.parse::<u32>().ok())
+            {
+                if depth <= 8192 {
+                    latest = Some(depth);
+                }
+            }
+        }
+        latest
+    }
+
+    pub fn confirm_bridge(&mut self) -> Result<(), String> {
+        if !self.reusable {
+            return Err("The temporary USB receiver cannot be installed".into());
+        }
+        self.send(6, 1)
     }
 
     pub fn pcm(&mut self, samples: &[i16]) -> Result<(), String> {
@@ -109,15 +187,14 @@ impl Link {
         let deadline = Instant::now() + Duration::from_secs(5);
         let expected_frames = format!("sent_frames={}", self.frames);
         let expected_hash = format!("pcm={:08x}", self.pcm_hash);
-        while Instant::now() < deadline {
-            let mut line = String::new();
-            self.port
-                .read_line(&mut line)
-                .map_err(|error| error.to_string())?;
-            if line.starts_with("FM1 link result=") {
-                println!("{}", line.trim());
+        while let Ok(line) = self
+            .replies
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            if line.starts_with("link result=") {
+                println!("FM1 {line}");
                 let mut fields = line.split_ascii_whitespace();
-                if fields.nth(2) == Some("result=0")
+                if fields.nth(1) == Some("result=0")
                     && fields.clone().any(|field| field == expected_frames)
                     && fields.any(|field| field == expected_hash)
                 {
@@ -129,5 +206,31 @@ impl Link {
             }
         }
         Err("Missing Modulox I2S and LCD results".into())
+    }
+
+    pub fn restart(&mut self, restore_brain: bool) -> Result<(), String> {
+        self.start()?;
+        let (command, acknowledgement) = if restore_brain {
+            (0, "returning to Brain")
+        } else {
+            (2, "rebooting bridge")
+        };
+        self.send(6, command)?;
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while let Ok(line) = self
+            .replies
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+        {
+            if line == acknowledgement {
+                return Ok(());
+            }
+        }
+        Err("The bridge did not acknowledge the restart".into())
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        self.done.store(true, Ordering::Relaxed);
     }
 }

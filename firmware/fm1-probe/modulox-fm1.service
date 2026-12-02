@@ -1,0 +1,12 @@
+[Unit]
+Description=Modulox FM-1 player
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 %h/.local/lib/modulox-fm1/control.py --binary %h/.local/lib/modulox-fm1/modulox-fm1-probe --data %h/.local/share/modulox-fm1 --device %h/.local/share/modulox-fm1/bridge --continuous
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

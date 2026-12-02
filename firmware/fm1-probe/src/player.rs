@@ -9,9 +9,68 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 const PREFILL: u64 = 4096;
-const SAMPLE_RATE: u128 = 44_100;
+const STARTUP_FRAMES: usize = 6144;
+const BOOT_AUDIO_FRAMES: usize = 44_100;
+const SAMPLE_RATE: f64 = 44_100.0;
 const MIN_PRESS_CYCLES: u64 = 240_000 * 45;
 const WORK_SIZE: u32 = 4096;
+
+struct AudioClock {
+    previous: Duration,
+    due: f64,
+    reservoir: Option<f64>,
+    correction: f64,
+}
+
+impl AudioClock {
+    fn new() -> Self {
+        Self {
+            previous: Duration::ZERO,
+            due: 0.0,
+            reservoir: None,
+            correction: 0.0,
+        }
+    }
+
+    fn advance(&mut self, elapsed: Duration, depth: Option<u32>) -> u64 {
+        self.due += (elapsed - self.previous).as_secs_f64() * SAMPLE_RATE * (1.0 + self.correction);
+        self.previous = elapsed;
+        if let Some(depth) = depth {
+            // Samples are in bursts of a few hundred frames. Low-pass the observed
+            // reservoir before correcting for the independent host and I2S clocks.
+            let measured = f64::from(depth);
+            let estimate = self
+                .reservoir
+                .map_or(measured, |old| old + (measured - old) / 8.0);
+            self.reservoir = Some(estimate);
+            self.correction = ((3584.0 - estimate) * 0.0000015).clamp(-0.0025, 0.0025);
+        }
+        self.due as u64
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reservoir_stays_bounded_across_different_audio_clocks() {
+        for drift in [-0.0016, -0.0004, 0.0004, 0.0016] {
+            let mut clock = AudioClock::new();
+            let mut queue = PREFILL as f64;
+            let mut previous = 0;
+            for step in 1..=2400 {
+                let due = clock.advance(Duration::from_millis(step * 250), Some(queue as u32));
+                queue += (due - previous) as f64 - SAMPLE_RATE * (1.0 + drift) / 4.0;
+                previous = due;
+                assert!(
+                    (2048.0..6144.0).contains(&queue),
+                    "drift={drift}, buffered={queue}"
+                );
+            }
+        }
+    }
+}
 
 enum Input {
     Key(u8, bool),
@@ -184,6 +243,7 @@ pub fn run(
     state: PathBuf,
     session: &Path,
     mut output: Option<Link>,
+    commission: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let mut machine = boot(package)?;
     match fs::read(&state) {
@@ -213,29 +273,58 @@ pub fn run(
     let mut next_report = Duration::ZERO;
     let mut next_stripe = Duration::ZERO;
     let mut next_save = Duration::from_secs(2);
+    let mut next_feedback = Duration::from_millis(250);
+    let mut audio_clock = AudioClock::new();
+    let mut queue_depth = 0;
+    let mut minimum_queue = 8192;
+    let mut maximum_queue = 0;
+    let mut next_confirmation = Duration::from_secs(8);
     let mut usb_pcm = Vec::with_capacity(1536);
     let mut lcd_bytes = Vec::with_capacity(115200);
     let started = Instant::now();
-    while machine.soc.periph.audio.len() < (2 * PREFILL) as usize {
+    // Let the JIT reach the main loop before starting the I2S clock. Preserve
+    // every frame and pace the boot audio into the smaller receiver queue.
+    while machine.soc.periph.audio.len() < 2 * BOOT_AUDIO_FRAMES {
         if started.elapsed() > Duration::from_secs(10) {
             return Err("Guest DAC did not start".into());
         }
         machine.run(WORK_SIZE)?;
     }
-    let initial = &mut machine.soc.periph.audio;
-    produced += initial.len() as u64 / 2;
+    let boot_audio = std::mem::take(&mut machine.soc.periph.audio);
+    let mut bootstrap_position = 2 * STARTUP_FRAMES;
+    produced += STARTUP_FRAMES as u64;
     if let Some(link) = &mut output {
         link.start()?;
-        link.pcm(initial)?;
+        link.pcm(&boot_audio[..bootstrap_position])?;
     }
-    initial.clear();
 
     let started = Instant::now();
     while panel.tick(&mut machine, &controls) {
         let elapsed = started.elapsed();
-        // Paced by output frames. A continuous USB session can correct the residual
-        // difference between the host clock and the audio clock using the S3 buffer.
-        let due = (elapsed.as_micros() * SAMPLE_RATE / 1_000_000) as u64;
+        let feedback = output.as_mut().and_then(Link::queue_depth);
+        let due = audio_clock.advance(elapsed, feedback);
+        if let Some(depth) = feedback {
+            queue_depth = depth;
+            minimum_queue = minimum_queue.min(depth);
+            maximum_queue = maximum_queue.max(depth);
+        }
+        if elapsed >= next_feedback {
+            next_feedback = elapsed + Duration::from_millis(250);
+            if let Some(link) = &mut output {
+                link.request_queue()?;
+            }
+        }
+        let bridge_confirmed = output.as_ref().is_some_and(|link| link.confirmed);
+        if commission && !bridge_confirmed && elapsed >= next_confirmation && queue_depth > 1024 {
+            next_confirmation = elapsed + Duration::from_secs(2);
+            output
+                .as_mut()
+                .ok_or("Commissioning requires a USB bridge")?
+                .confirm_bridge()?;
+        }
+        if commission && !bridge_confirmed && elapsed >= Duration::from_secs(19) {
+            return Err("The USB bridge did not confirm a healthy first boot".into());
+        }
         if elapsed >= next_report {
             next_report = elapsed + Duration::from_millis(125);
             let lcd = &machine.soc.lcd;
@@ -259,8 +348,9 @@ pub fn run(
             atomic_write(
                 &session.join("status.json"),
                 format!(
-                    "{{\"running\":true,\"hardware\":{},\"ms\":{},\"peak\":{peak},\"events\":{},\"missed\":{missing},\"flashWrites\":{},\"lcdRevision\":{},\"frameVersion\":{frame_version}}}",
-                    output.is_some(), elapsed.as_millis(), panel.events, machine.soc.flash.ops, lcd.revision,
+                    "{{\"running\":{},\"hardware\":{},\"ms\":{},\"peak\":{peak},\"events\":{},\"missed\":{missing},\"flashWrites\":{},\"lcdRevision\":{},\"frameVersion\":{frame_version},\"queue\":{queue_depth},\"bridgeConfirmed\":{bridge_confirmed}}}",
+                    bootstrap_position == boot_audio.len(), output.is_some(), elapsed.as_millis(),
+                    panel.events, machine.soc.flash.ops, lcd.revision,
                 ).as_bytes(),
                 false,
             )?;
@@ -296,6 +386,15 @@ pub fn run(
             thread::sleep(Duration::from_millis(1));
             continue;
         }
+        if bootstrap_position < boot_audio.len() {
+            let end = (bootstrap_position + 512).min(boot_audio.len());
+            if let Some(link) = &mut output {
+                link.pcm(&boot_audio[bootstrap_position..end])?;
+            }
+            produced += ((end - bootstrap_position) / 2) as u64;
+            bootstrap_position = end;
+            continue;
+        }
         machine.run(WORK_SIZE)?;
         let pcm = &mut machine.soc.periph.audio;
         produced += pcm.len() as u64 / 2;
@@ -320,6 +419,9 @@ pub fn run(
         .map_err(|_| "Flash writer stopped unexpectedly")??;
     if let Some(link) = &mut output {
         link.pcm(&usb_pcm)?;
+        if maximum_queue > 0 {
+            println!("FM1 audio queue min={minimum_queue} max={maximum_queue}");
+        }
         link.finish()?;
     }
     Ok(())
