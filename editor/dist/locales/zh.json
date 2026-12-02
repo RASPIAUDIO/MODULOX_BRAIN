@@ -757,5 +757,7 @@
   "Web Serial est indisponible. Ouvre le configurateur dans Chrome ou Edge.": "Web Serial 不可用。请在 Chrome 或 Edge 中打开配置器。",
   "Le firmware Felucca est indisponible.": "Felucca 固件不可用。",
   "{0} diminuer": "减小 {0}",
-  "{0} augmenter": "增大 {0}"
+  "{0} augmenter": "增大 {0}",
+  "Phaser et Flanger demandent le nouveau firmware.": "Phaser 和 Flanger 需要新版固件。",
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate：内部扫频速度（100 = 1 Hz）。Depth：深度。Feedback：正或负反馈。Mix：干湿比。Center 设置 Phaser 的中心频率；Delay 设置 Flanger 的延迟。旋钮支持 MIDI Learn。"
 }

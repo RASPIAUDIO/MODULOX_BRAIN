@@ -23,7 +23,7 @@ les notes continuent après avoir relâché les touches. Rejouer une note
 l’arrête. Désactiver **Maintien** relâche toutes les notes maintenues.
 
 Dans **Écran du Modulox**, choisir **Émulateur bêta**, le modèle (32/16 Mio
-ou 16/8 Mio) et le firmware (1.7.0-dev.1 ou 1.3.3), puis cliquer sur
+ou 16/8 Mio) et le firmware (1.8.0-dev, 1.7.0-dev.1 ou 1.3.3), puis cliquer sur
 **Démarrer**. Le clavier en bas s’ouvre au démarrage. Le son sort de
 l’ordinateur. **Brancher un clavier MIDI** permet de jouer avec un clavier
 externe. La molette et les flèches font aussi tourner l’encodeur de la façade.
@@ -662,6 +662,35 @@ et avec suréchantillonnage x4. Le signal sec est conservé à Mix=0. Il ne
 reproduit pas la voix complète de JC303 et ses réglages de résonance/drive
 sont bornés pour le moteur embarqué. Voir les précisions du firmware et
 `firmware/third_party/open303/README.md` pour la source et les adaptations.
+
+## Phaser et Flanger (1.8.0-dev, essai local)
+
+Les deux modules sont dans **Modules → Time effects**. Ils acceptent et
+produisent de la stéréo, avec une instance de chaque par patch. Pour le micro,
+câbler **INPUT → Stereo → Phaser → Flanger → Sortie**, ou utiliser un seul
+des effets. Pour un synthé : **Osc → ADSR → Pan → Phaser → Sortie**.
+
+- **Rate** : 5–500, soit 0,05–5 Hz (100 = 1 Hz).
+- **Depth** : profondeur du balayage, 0–100 %.
+- **Feedback** : réinjection de −90 à +90 %, les deux signes donnent des couleurs différentes.
+- **Mix** : 0 % conserve le son direct ; 50 % mélange son direct et effet.
+- **Center** (Phaser) : fréquence centrale de 100 à 2 000 Hz, six étages passe-tout.
+- **Delay** (Flanger) : retard de 0,3 à 10 ms, affiché en dixièmes de milliseconde (20 = 2 ms).
+
+Les deux balayages internes sont déphasés entre gauche et droite. Les réglages
+acceptent MIDI Learn ; ces deux modules n'ajoutent pas de ports CV. Le traitement
+est commun aux voix. Phaser ne réserve pas de tampon dynamique ; Flanger réserve
+4 Kio à la préparation et conserve cette mémoire pour les patches suivants.
+Pas de lookahead ni de bloc supplémentaire de latence ; Flanger conserve la voie
+directe et module uniquement sa voie retardée. L'entrée micro et la sortie codec
+conservent leurs tampons habituels.
+
+Importer `examples/INPUT-Phaser.json` ou `examples/INPUT-Flanger.json` pour
+l'essai. Les exemples sont aussi dans le ZIP hors ligne. Installer le firmware
+local **1.8.0-dev** correspondant au modèle matériel. Un ancien firmware permet
+l'édition mais l'envoi de ces modules est bloqué. Cette version attend encore
+l'écoute sur le matériel ; elle n'est pas publiée sur GitHub.
+
 ## Felucca sur Modulox
 
 Dans **Felucca sur Modulox**, connecte le Brain 32/16 par USB avec Chrome ou Edge, puis choisis **Installer Felucca**. Au redémarrage, ouvre le nouveau port avec **Connecter Felucca en USB** pour confirmer l’installation. Le firmware calcule le son sur le Modulox et le configurateur affiche son écran.

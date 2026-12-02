@@ -1,0 +1,53 @@
+{
+  "version": 3,
+  "name": "INPUT Flanger",
+  "settings": {
+    "Voices": 1,
+    "Volume": 50,
+    "MIDI Ch": 0
+  },
+  "modules": [
+    {
+      "id": "mic",
+      "type": "INPUT",
+      "parameters": {
+        "Level": 100
+      }
+    },
+    {
+      "id": "stereo",
+      "type": "Stereo",
+      "parameters": {}
+    },
+    {
+      "id": "fx",
+      "type": "Flanger",
+      "parameters": {
+        "Rate": 30,
+        "Depth": 70,
+        "Feedback": 30,
+        "Mix": 50,
+        "Delay": 20
+      }
+    }
+  ],
+  "connections": [
+    [
+      "mic",
+      "stereo",
+      0
+    ],
+    [
+      "stereo",
+      "fx",
+      0
+    ],
+    [
+      "fx",
+      "out",
+      0
+    ]
+  ],
+  "modulations": [],
+  "midiLearn": []
+}

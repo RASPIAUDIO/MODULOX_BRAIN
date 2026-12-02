@@ -92,6 +92,10 @@ try {
     await loadPresetAssets(patch, libraries);
   }
   assert.equal(waves.size, 4); assert.equal(samples.size, 3);
+  for (const type of ["Phaser", "Flanger"]) {
+    const example = await (await request(`/examples/INPUT-${type}.json`)).json();
+    assert.equal(validatePatch(example, offlineCatalog), "");
+  }
   const release = await (await request("/firmware/latest.json")).json();
   const binary = await request("/firmware/" + release.file);
   assert.equal(binary.bytes.length, release.size);

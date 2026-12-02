@@ -757,5 +757,7 @@
   "Web Serial est indisponible. Ouvre le configurateur dans Chrome ou Edge.": "Web Serial non è disponibile. Apri il configuratore in Chrome o Edge.",
   "Le firmware Felucca est indisponible.": "Il firmware Felucca non è disponibile.",
   "{0} diminuer": "Diminuisci {0}",
-  "{0} augmenter": "Aumenta {0}"
+  "{0} augmenter": "Aumenta {0}",
+  "Phaser et Flanger demandent le nouveau firmware.": "Phaser e Flanger richiedono il nuovo firmware.",
+  "Rate : vitesse du balayage interne (100 = 1 Hz). Depth : profondeur. Feedback : réinjection positive ou négative. Mix : dosage. Center règle la fréquence du Phaser ; Delay règle le retard du Flanger. Réglages disponibles en MIDI Learn.": "Rate: velocità della modulazione interna (100 = 1 Hz). Depth: profondità. Feedback: retroazione positiva o negativa. Mix: bilanciamento originale/effetto. Center regola la frequenza del Phaser; Delay il ritardo del Flanger. Controlli compatibili con MIDI Learn."
 }

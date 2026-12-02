@@ -5,7 +5,7 @@ import { otaCrc } from "./firmware-recovery.mjs";
 import { boardAssetPath, boardProfiles } from "./hardware.mjs";
 
 export const emulatorBoards = [boardProfiles["s3-32m16m"], boardProfiles["s3-16m8m"]];
-export const emulatorVersions = ["1.7.0-dev.1", "1.3.3"];
+export const emulatorVersions = ["1.8.0-dev", "1.7.0-dev.1", "1.3.3"];
 export const otaData = 0x1f0000;
 export const sectorSize = 4096;
 const decoder = new TextDecoder();

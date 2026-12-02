@@ -11,4 +11,7 @@ await mkdir(examples, { recursive: true });
 for (const name of ["01-basic.json", "02-triple.json"]) {
   await copyFile(new URL("../firmware/patches/" + name, import.meta.url), new URL(name, examples));
 }
+for (const name of ["INPUT-Reverb.json", "INPUT-Phaser.json", "INPUT-Flanger.json"]) {
+  await copyFile(new URL("./examples/" + name, import.meta.url), new URL(name, examples));
+}
 await writeFile(new URL("index.json", presets), JSON.stringify(files, null, 2) + "\n");

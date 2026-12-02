@@ -4,12 +4,12 @@
   "chip": "esp32s3",
   "layout": "ab-1.5m-v1",
   "protocol": 1,
-  "version": "1.7.0-dev.1",
-  "size": 691200,
-  "sha256": "0296d8f9f140cb4381fd2aff61590d586168afefa5048dac42da9a9a08b7356c",
-  "buildId": "86670d6b07ee0c844205ce3738a72bdfbe081eacbd368b152f3c317e0324018a",
-  "file": "modulox-1.7.0-dev.1.bin",
-  "notes": "1.7.0-dev.1 (prerelease validee par utilisateur) : conserve le module INPUT et ajoute Settings > Speaker (Off/Left/Right/Stereo, niveau -60 a 0 dB, initial -30 dB). Activation a volume muet puis rampe de 1 dB par 10 ms, sans reset du codec ni changement des horloges. Commandes I2C asynchrones bornees, repli et erreur memorisee jusqu\u2019a une demande Off explicite. HP Off a chaque demarrage, independant des patches. Deux profils materiels compiles. Fonctionnement du HP confirme par utilisateur le 25/11/2026 ; erreurs I2C intermittentes, recuperables en repetant la commande. Validation electrique et essais exhaustifs sur les deux modeles non etablis.",
+  "version": "1.8.0-dev",
+  "size": 694208,
+  "sha256": "f9b6ed4256ba679c61ac7d419aab9ba079be73d25d006cf3d88c721552b65ae7",
+  "buildId": "5c99b085ef81d73c14156ee2775154d43cee2c8bdefe8131ffdde60a40e9c7cd",
+  "file": "modulox-1.8.0-dev.bin",
+  "notes": "1.8.0-dev (essai local, non publie) : Phaser stereo a 6 etages et Flanger stereo a retard fractionnaire, traites une seule fois apres le mixage des voix. Rate, Depth, Feedback bipolaire, Mix et Center (Phaser) / Delay (Flanger), controles MIDI Learn. Balayages internes dephases L/R, pas de ports CV supplementaires. Aucun lookahead, aucune allocation dans la boucle audio ; Flanger 4096 octets alloues a la preparation, Phaser sans buffer dynamique. Conservation de INPUT et Settings > Speaker. Validation auditive/materielle a faire.\n\n1.7.0-dev.1 (prerelease validee par utilisateur) : conserve le module INPUT et ajoute Settings > Speaker (Off/Left/Right/Stereo, niveau -60 a 0 dB, initial -30 dB). Activation a volume muet puis rampe de 1 dB par 10 ms, sans reset du codec ni changement des horloges. Commandes I2C asynchrones bornees, repli et erreur memorisee jusqu\u2019a une demande Off explicite. HP Off a chaque demarrage, independant des patches. Deux profils materiels compiles. Fonctionnement du HP confirme par utilisateur le 25/11/2026 ; erreurs I2C intermittentes, recuperables en repetant la commande. Validation electrique et essais exhaustifs sur les deux modeles non etablis.",
   "thirdPartyLicenses": {
     "Open303": "The Open303 source code is released under the terms of the MIT license:\n\nThe MIT License\n\nCopyright (c) 2009 Robin Schmidt (www.rs-met.com)\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files (the \"Software\"), to deal\nin the Software without restriction, including without limitation the rights\nto use, copy, modify, merge, publish, distribute, sublicense, and/or sell\ncopies of the Software, and to permit persons to whom the Software is\nfurnished to do so, subject to the following conditions:\n\nThe above copyright notice and this permission notice shall be included in\nall copies or substantial portions of the Software.\n\nTHE SOFTWARE IS PROVIDED \"AS IS\", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR\nIMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,\nFITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE\nAUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER\nLIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,\nOUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN\nTHE SOFTWARE."
   }

@@ -5,36 +5,36 @@
 
 using ModuleMask = uint64_t;
 inline constexpr ModuleMask module_bit(unsigned slot) { return ModuleMask{1} << slot; }
-inline constexpr unsigned max_patch_modules = 47;
+inline constexpr unsigned max_patch_modules = 49;
 inline constexpr unsigned fm4_parameter_count = 30;
 inline constexpr unsigned max_patch_inputs = 3;
 inline constexpr unsigned max_mix_buses = 12;
-inline constexpr unsigned stereo_buffer_count = 10;
+inline constexpr unsigned stereo_buffer_count = 12;
 
 enum PatchModule : int8_t { oscillator, envelope, filter, oscillator2, oscillator3, mixer, lfo,
                            lfo2, lfo3, env1, env2, midi, disto, delay, sampler, sampler2, sampler3, granulizer,
                            clock1, clock2, arp, sample_hold, sample_hold2, random1, random2, gain_offset, slew,
                            noise, sub, vca, ring_mod, wavefolder,
-                           pan, pan2, pan3, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input };
+                           pan, pan2, pan3, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger };
 inline constexpr int8_t no_module = -1;
 inline constexpr const char* patch_module_types[] = {
     "Osc", "ADSR", "Filter", "Osc", "Osc", "Mix", "LFO", "LFO", "LFO",
     "Env", "Env", "MIDI", "Disto", "Delay", "Sampler", "Sampler", "Sampler", "Granulizer",
     "Clock", "Clock", "Arpeggiator", "S&H", "S&H", "Random", "Random", "Gain/Offset", "Slew",
     "Noise", "Sub", "VCA", "Ring Mod", "Wavefolder",
-    "Pan", "Pan", "Pan", "Chorus", "Rotary", "Stereo", "Mono", "Stereo Mix", "FM4", "Reverb", "Decimator", "Bitcrusher", "Compressor", "TB-303", "INPUT"};
+    "Pan", "Pan", "Pan", "Chorus", "Rotary", "Stereo", "Mono", "Stereo Mix", "FM4", "Reverb", "Decimator", "Bitcrusher", "Compressor", "TB-303", "INPUT", "Phaser", "Flanger"};
 inline constexpr unsigned patch_module_inputs[] = {0, 1, 1, 0, 0, 3, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1,
-                                                  1, 1, 1, 1, 1, 2, 1, 3, 0, 1, 1, 1, 1, 1, 0};
+                                                  1, 1, 1, 1, 1, 2, 1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 1};
 static_assert(std::size(patch_module_types) == max_patch_modules && std::size(patch_module_inputs) == max_patch_modules);
-inline constexpr std::array stereo_slots{delay, pan, pan2, pan3, chorus, rotary, stereo_join, stereo_mix, reverb, compressor};
+inline constexpr std::array stereo_slots{delay, pan, pan2, pan3, chorus, rotary, stereo_join, stereo_mix, reverb, compressor, phaser, flanger};
 inline constexpr int stereo_buffer(int slot)
 {
     for (unsigned i = 0; i < stereo_slots.size(); ++i) if (stereo_slots[i] == slot) return i;
     return -1;
 }
 inline constexpr bool stereo_output(int slot) { return stereo_buffer(slot) >= 0; }
-inline constexpr bool stereo_input(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == mono_down || slot == stereo_mix || slot == reverb || slot == compressor; }
-inline constexpr bool shared_effect(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == reverb || slot == compressor; }
+inline constexpr bool stereo_input(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == mono_down || slot == stereo_mix || slot == reverb || slot == compressor || slot == phaser || slot == flanger; }
+inline constexpr bool shared_effect(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == reverb || slot == compressor || slot == phaser || slot == flanger; }
 inline constexpr std::array oscillator_slots{oscillator, oscillator2, oscillator3};
 inline constexpr std::array sampler_slots{sampler, sampler2, sampler3};
 inline constexpr std::array sample_slots{sampler, sampler2, sampler3, granulizer};

@@ -87,11 +87,13 @@ public:
     ModuleParameters tb303_controls() { return tb303_.controls(); }
     ModuleParameters input_controls() { return input_.controls(); }
     bool uses_audio_input() const { return plan_.has(audio_input); }
+    ModuleParameters phaser_controls() { return phaser_.controls(); }
+    ModuleParameters flanger_controls() { return flanger_.controls(); }
     ModuleParameters reverb_controls() { return reverb_.controls(); }
     unsigned effect_allocated_bytes(int slot) const
     {
         return slot == delay ? delay_.allocated_bytes() : slot == chorus ? chorus_.allocated_bytes() :
-            slot == rotary ? rotary_.allocated_bytes() : slot == reverb ? reverb_.allocated_bytes() : 0;
+            slot == rotary ? rotary_.allocated_bytes() : slot == reverb ? reverb_.allocated_bytes() : slot == flanger ? flanger_.allocated_bytes() : 0;
     }
     ModuleParameters fm4_controls() { return fm4_.controls(); }
     void receive_clock(const ClockEvent& event);
@@ -109,7 +111,7 @@ public:
     bool prepare_patch(const AudioPlan& plan)
     {
         return (!plan.has(delay) || delay_.prepare()) && (!plan.has(chorus) || chorus_.prepare()) &&
-               (!plan.has(rotary) || rotary_.prepare()) && (!plan.has(reverb) || reverb_.prepare());
+               (!plan.has(rotary) || rotary_.prepare()) && (!plan.has(reverb) || reverb_.prepare()) && (!plan.has(flanger) || flanger_.prepare());
     }
     void select_plan(const AudioPlan& plan);
     void note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t velocity);
@@ -220,6 +222,8 @@ private:
     Chorus chorus_;
     Rotary rotary_;
     Reverb reverb_;
+    Phaser phaser_;
+    Flanger flanger_;
     Decimator decimator_;
     Bitcrusher bitcrusher_;
     Compressor compressor_;
