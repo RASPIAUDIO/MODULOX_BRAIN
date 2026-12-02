@@ -3,9 +3,11 @@
 #include "driver/gpio.h"
 #include "driver/uart.h"
 #include "driver/usb_serial_jtag.h"
+#include "esp_attr.h"
 #include "esp_timer.h"
 
 #include <array>
+#include <atomic>
 #include <cstring>
 
 namespace midi_link {
@@ -25,6 +27,7 @@ unsigned received, transmitted, dropped;
 #ifdef FM1_MIDI_LOOPBACK_TEST
 int64_t next_test_message;
 bool test_note_held;
+std::atomic<uint32_t> test_note_started{0};
 
 void poll_test_message()
 {
@@ -32,6 +35,7 @@ void poll_test_message()
     if (!next_test_message || now < next_test_message) return;
     const char message[] = {char(test_note_held ? 0x80 : 0x90), 60, char(test_note_held ? 0 : 100)};
     if (uart_tx_chars(port, message, sizeof(message)) != sizeof(message)) return;
+    if (!test_note_held) test_note_started.store(uint32_t(now), std::memory_order_relaxed);
     next_test_message = test_note_held ? 0 : now + 800000;
     test_note_held = !test_note_held;
 }
@@ -75,6 +79,7 @@ void begin()
 #ifdef FM1_MIDI_LOOPBACK_TEST
     next_test_message = esp_timer_get_time() + 3500000;
     test_note_held = false;
+    test_note_started.store(0, std::memory_order_relaxed);
 #endif
 }
 
@@ -131,4 +136,7 @@ void finish()
 unsigned input_bytes() { return received; }
 unsigned output_bytes() { return transmitted; }
 unsigned dropped_bytes() { return dropped; }
+#ifdef FM1_MIDI_LOOPBACK_TEST
+uint32_t IRAM_ATTR test_note_at_us() { return test_note_started.load(std::memory_order_relaxed); }
+#endif
 }

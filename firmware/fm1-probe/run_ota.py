@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import time
@@ -207,8 +208,8 @@ def main():
         parser.error("--web-port requires --stream-executable and --web-data")
     if args.stream_executable:
         executable = args.stream_executable.resolve()
-        if not executable.is_file():
-            parser.error("The FM-1 stream executable is missing")
+        if not executable.is_file() or not os.access(executable, os.X_OK):
+            parser.error("Select an executable FM-1 player (chmod +x on Linux)")
         if args.web_port:
             stream = [
                 sys.executable, Path(__file__).with_name("control.py"), "--binary", executable,

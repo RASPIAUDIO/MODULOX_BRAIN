@@ -129,7 +129,9 @@ Sur le pont réutilisable du 32/16, Felucca 1.8.4 a envoyé 887 936 trames. Le V
 
 Le lecteur détecte les colonnes modifiées dans chaque bande de huit lignes. Sur un pont compatible, il n’envoie que le rectangle modifié et compresse les suites de pixels RGB565 identiques. Une bande peu compressible peut toujours être transmise au format brut. Le lecteur impose un budget de 160 kB/s à l’écran pour préserver le flux audio. Le pont calcule une empreinte sur les pixels et coordonnées dessinés pour vérifier qu’ils correspondent aux données du lecteur.
 
-Sur le Pi 5, deux exécutions du même scénario Felucca de 60 secondes ont utilisé un port série simulé et le décodeur C++ du pont. Le premier écran complet est passé de 704 à 122 ms. Le volume transmis pour l’écran est passé de 9 545 772 à 763 647 octets. Les deux modes ont produit les mêmes 2 651 136 trames PCM, avec l’empreinte `db4a3c5d` et sans manque dans le tampon simulé. Le nouveau parcours jusqu’au transfert SPI reste à mesurer sur le boîtier.
+Sur le Pi 5, deux exécutions du même scénario Felucca de 60 secondes ont utilisé un port série simulé et le décodeur C++ du pont. Le premier écran complet est passé de 704 à 122 ms. Le volume transmis pour l’écran est passé de 9 545 772 à 763 647 octets. Les deux modes ont produit les mêmes 2 651 136 trames PCM, avec l’empreinte `db4a3c5d` et sans manque dans le tampon simulé.
+
+Sur le Modulox 32/16, les 30 premières bandes sont arrivées à la dalle en 144 puis 131 ms sur deux essais avec compression. Le temps part de l’ouverture de la session USB et s’arrête à la fin du dernier transfert SPI, après le démarrage du firmware invité sur le Pi.
 
 Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, puis lancé le lecteur par un service systemd utilisateur temporaire sur le Pi 5. Le lecteur a ouvert automatiquement son dernier paquet Felucca 1.8.4 et répondu à un appui maintenu. La session a duré 125 secondes. À 115 secondes, le compteur logiciel était toujours à zéro trame manquante et la réserve mesurée était de 3 456 trames. Le service a terminé avec une vérification PCM et I2S réussie. Le test a ensuite restauré le build Brain d’origine dans `ota_0`. L’unité durable est fournie pour installation.
 
@@ -137,7 +139,7 @@ Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, p
 
 Retenir un hôte ARM64 pour le prototype de lecture temps réel des paquets FM‑1 d’origine. Le Pi 5 a exécuté le paquet directement et fourni les trames au Modulox à travers son USB existant. Le S3 reste l’interface avec la dalle et le codec. Ce montage de table permet de travailler sur les commandes et la latence sans modifier la carte.
 
-Il faudra mesurer la latence de commande jusqu’au jack, la fluidité de l’écran et la stabilité audio sur une session plus longue. Le modèle 16/8 doit encore être testé sur un boîtier.
+La qualification doit encore couvrir la latence analogique jusqu’au jack, les connecteurs MIDI avec un appareil externe et le modèle 16/8 sur un boîtier.
 
 ## MIDI sur jack
 
@@ -146,6 +148,10 @@ Le firmware Brain initialise l’entrée MIDI TRS sur le GPIO 21 et laisse le TX
 Le FM‑1 invité émet par son USB MIDI virtuel. Quand le GPIO du circuit MIDI OUT du Modulox est confirmé, `-D FM1_MIDI_TX_GPIO=<gpio>` active le transfert de ces messages vers l’UART physique. La valeur par défaut conserve la sortie physique inactive. Le brochage de la sortie et les deux connecteurs restent à qualifier avec du matériel MIDI externe. [Ports décrits par RaspiAudio](https://raspiaudio.com/product/brain/)
 
 Le bouclage interne de l’UART, avec `-D FM1_LINK_SERVICE=ON -D FM1_MIDI_LOOPBACK_TEST=ON`, sert à vérifier le trajet numérique sans appareil MIDI branché. Cette image de test utilise `--service-trial` et revient à Brain. L’essai réel a transmis les six octets d’un Note On / Note Off sans perte. Felucca a produit un pic de 6 525, puis son signal est revenu sous 100 après le relâchement. Dans la même session, la façade a activé le haut-parleur à −30 dB puis l’a coupé, avec état confirmé par le codec. Le pont a traité 3 019 264 trames audio sans perte ni erreur I2S, puis le script a vérifié le retour au build Brain d’origine.
+
+Sur ce même boîtier, l’intervalle entre l’envoi de la note par l’UART et la fin du premier bloc DMA I2S contenant un échantillon d’amplitude absolue d’au moins 256 est passé de 121,5 à 76,0 ms après réduction de la réserve audio. Un bloc représente 5,8 ms. Le second essai a traité 80 accords de huit notes depuis l’API du navigateur. Sur l’ensemble des 3 019 264 trames, les empreintes PCM entre le Pi et l’I2S concordent, sans perte ni erreur. La réserve pendant les accords était de 1 152 à 1 408 trames. Le pic de mémoire résidente observé pour le lecteur sur le Pi était de 65,8 Mio. Le banc a vérifié le retour au même Brain.
+
+Le réglage expérimental de `player.rs` utilisait `PREFILL=1792`, `STARTUP_FRAMES=3072` et une cible de 1 280 trames avec un gain de correction de 0,0000025. Le lecteur livré conserve la réserve standard de 3 584 trames. Le FM‑1 V15 a reproduit des coupures lors d’accords de huit notes avec les deux réserves sur le Pi 5. La validation précédente du V15 couvre le démarrage et le scénario de jeu plus léger.
 
 ## Utiliser le kit sur le Pi 5
 

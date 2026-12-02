@@ -13,4 +13,7 @@ void finish();
 unsigned input_bytes();
 unsigned output_bytes();
 unsigned dropped_bytes();
+#ifdef FM1_MIDI_LOOPBACK_TEST
+uint32_t test_note_at_us();
+#endif
 }

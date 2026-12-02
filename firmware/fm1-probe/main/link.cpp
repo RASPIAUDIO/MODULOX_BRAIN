@@ -7,6 +7,7 @@
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "driver/usb_serial_jtag_vfs.h"
+#include "esp_attr.h"
 #include "esp_ota_ops.h"
 #include "esp_system.h"
 #include "esp_timer.h"
@@ -21,6 +22,7 @@ namespace {
 using lcd_link::side;
 using lcd_link::stripe_height;
 constexpr unsigned frame_bytes = 4;
+constexpr unsigned sample_rate = 44100;
 constexpr unsigned block_frames = 256;
 constexpr unsigned block_bytes = frame_bytes * block_frames;
 constexpr unsigned prefill_bytes = 2048 * frame_bytes;
@@ -54,6 +56,27 @@ AudioStats completed;
 std::atomic<bool> device_audio_ok{true};
 alignas(4) uint16_t payload[lcd_link::stripe_pixels];
 uint16_t display_pixels[lcd_link::stripe_pixels];
+
+#ifdef FM1_MIDI_LOOPBACK_TEST
+std::atomic<uint32_t> midi_to_i2s_us{0};
+
+bool IRAM_ATTR on_audio_sent(i2s_chan_handle_t, i2s_event_data_t* event, void*)
+{
+    const uint32_t note_at = midi_link::test_note_at_us();
+    if (!note_at || midi_to_i2s_us.load(std::memory_order_relaxed)) return false;
+    const uint32_t sent_at = uint32_t(esp_timer_get_time());
+    const auto* samples = static_cast<const int16_t*>(event->dma_buf);
+    for (size_t i = 0; i < event->size / sizeof(*samples); ++i) {
+        if (samples[i] >= 256 || samples[i] <= -256) {
+            midi_to_i2s_us.store(sent_at - note_at, std::memory_order_relaxed);
+            break;
+        }
+    }
+    return false;
+}
+#else
+constexpr i2s_isr_callback_t on_audio_sent = nullptr;
+#endif
 
 struct ScreenStats {
     unsigned stripes = 0;
@@ -97,7 +120,7 @@ void recovery_buttons(void*)
 
 void audio_task(void*)
 {
-    const auto channel = start_i2s(44100, block_frames);
+    const auto channel = start_i2s(sample_rate, block_frames, nullptr, on_audio_sent);
     xTaskNotifyGive(receiver);
     bool playing = false;
     bool session = false;
@@ -199,6 +222,9 @@ void run_session()
     bool complete = false;
     SpeakerOutput requested_speaker = SpeakerOutput::off;
     midi_link::begin();
+#ifdef FM1_MIDI_LOOPBACK_TEST
+    midi_to_i2s_us.store(0, std::memory_order_relaxed);
+#endif
     display::text(0, 0, display::width, display::height, {}, 1, 0, 0);
     puts(service ? "FM1 flow service" : "FM1 flow bench");
     if (service) puts(deadline ? "FM1 bridge pending" : "FM1 bridge active");
@@ -319,7 +345,7 @@ finished:
         completed.write_errors == 0 && (service || (screen.stripes > 0 && completed.different_frames > 0)) && speaker_ok;
     printf("FM1 link result=%d received_frames=%llu sent_frames=%llu missing_frames=%llu i2s_errors=%u "
            "lcd_stripes=%u peak_queue=%u peak_l=%u peak_r=%u distinct_lr=%llu pcm=%08lx speaker=%u speaker_fault=%u "
-           "midi_rx=%u midi_tx=%u midi_dropped=%u lcd_hash=%08lx lcd_bytes=%llu lcd_full_us=%lld\n",
+           "midi_rx=%u midi_tx=%u midi_dropped=%u lcd_hash=%08lx lcd_bytes=%llu lcd_full_us=%lld",
            ok ? 0 : 1, static_cast<unsigned long long>(received_frames),
            static_cast<unsigned long long>(completed.sent_frames),
            static_cast<unsigned long long>(completed.missing_frames), unsigned(completed.write_errors),
@@ -328,6 +354,10 @@ finished:
            unsigned(speaker.output), unsigned(speaker.fault), midi_link::input_bytes(),
            midi_link::output_bytes(), midi_link::dropped_bytes(), static_cast<unsigned long>(screen.hash),
            static_cast<unsigned long long>(screen.bytes), static_cast<long long>(screen.first_full_us));
+#ifdef FM1_MIDI_LOOPBACK_TEST
+    printf(" midi_to_i2s_us=%u", unsigned(midi_to_i2s_us.load(std::memory_order_relaxed)));
+#endif
+    putchar('\n');
     fflush(stdout);
     vTaskDelay(pdMS_TO_TICKS(1200));
 }
