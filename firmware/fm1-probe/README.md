@@ -64,8 +64,33 @@ Le séquenceur de référence sur PC produit des groupes d’attaques espacés d
 
 Le haut-parleur est resté désactivé pendant le test du séquenceur et celui du jack. Pour l’essai au micro UMIK‑1, le banc l’a ensuite demandé à −24 dB. Le pilote du WM8960 a signalé un défaut lors du premier essai. Les deux essais suivants ont rapporté une activation correcte, dont un avec le même signal de 31,5 secondes. Les enregistrements au micro ne montrent pas les deux porteuses. Sans mesure analogique exploitable, l’origine des claquements et le fonctionnement acoustique du haut-parleur restent à confirmer.
 
+Le jack casque a ensuite été relié au Line In Realtek du PC. Une porteuse continue à 440 Hz, séparée par des silences, a été envoyée pendant 36 secondes. Les 1 587 600 trames correspondaient aux données soumises à I2S, sans perte. Sur les deux canaux du Line In, une perturbation à 50 Hz domine et environ 30 % des échantillons saturent, même pendant les silences. En débranchant le câble côté Modulox, la composante à 50 Hz passe de −4,2 à environ −47,5 dBFS et l’écrêtage disparaît. Il reste à comparer avec l’USB et le jack sur le même PC pour isoler l’origine de la perturbation.
+
+## Lecteur piloté depuis le navigateur
+
+Sur le Pi, placer `control.py`, `control.html`, `control.css` et `control.js` dans le même dossier. Lancer le lecteur avec l’exécutable ARM64 construit plus haut.
+
+```sh
+python3 control.py --binary ./modulox-fm1-probe --data ./firmwares --port 8765
+```
+
+Le port est local au Pi. Ouvrir `http://127.0.0.1:8765` depuis le Pi. Si le serveur SSH autorise le transfert de port, `ssh -L 8765:127.0.0.1:8765 <utilisateur>@<pi>` permet d’utiliser cette adresse depuis un autre ordinateur. Le serveur SSH du Pi d’essai refuse ce transfert. Importer un paquet `.fwsc`, le sélectionner et démarrer. Les boutons, les sept encodeurs, le Master et les 27 touches pilotent le firmware invité. Les touches se jouent à la souris, au toucher ou au clavier. **Maintien** conserve les notes de la façade jusqu’au prochain appui ou jusqu’à **Relâcher les touches**. Web MIDI transmet les notes et permet d’assigner les commandes à des messages Note ou CC.
+
+L’import stocke le paquet octet pour octet. Chaque empreinte SHA‑256 a sa propre flash virtuelle et les écritures invitées sont enregistrées atomiquement. Sur le Pi 5, Felucca a produit un signal pendant un accord tenu par l’API web et a retrouvé le preset `ANALOG 01` dans le slot utilisateur U01 après arrêt et redémarrage.
+
+Pour l’essai avec le boîtier, copier aussi `run_ota.py` et l’image du pont USB sur le Pi. Utiliser un dossier de données dédié au banc ou arrêter le lecteur qui l’utilise déjà.
+
+```sh
+python3 run_ota.py --port /dev/ttyACM0 --stream-executable ./modulox-fm1-probe \
+  --web-port 8765 --web-data ./firmwares modulox_sine_32m16m.bin felucca-1.8.4.fwsc
+```
+
+Cette session de table démarre le paquet indiqué, puis rend le boîtier au Brain confirmé après environ 70 secondes. Pour changer de paquet sur ce banc physique, relancer une session avec le nouveau paquet pris en charge par le lanceur. La façade sans boîtier permet de changer de paquet directement et sert l’aperçu LCD. L’installation permanente du pont et le réglage de la cadence USB pour une session prolongée restent à valider.
+
+Sur le Pi 5 et le Modulox 32/16, les requêtes de la façade ont déclenché un accord tenu, un pas d’encodeur et un aller-retour Note On / Note Off. Le boîtier a traité 3 037 440 trames stéréo sans manque ni erreur I2S et 145 bandes LCD. La correspondance PCM et le retour à Brain `1.7.0-dev.1` ont été vérifiés. Le câble analogique était débranché pendant ce test.
+
 ## Décision pour la suite
 
 Retenir un hôte ARM64 pour le prototype de lecture temps réel des paquets FM‑1 d’origine. Le Pi 5 a exécuté le paquet directement et fourni les trames au Modulox à travers son USB existant. Le S3 reste l’interface avec la dalle et le codec. Ce montage de table permet de travailler sur les commandes et la latence sans modifier la carte.
 
-Le prototype suivant devra conserver la flash virtuelle par paquet et recevoir des appuis, relâchements et rotations depuis une façade web pilotant le Pi. Il faudra mesurer la latence des commandes, la fluidité de l’écran, la stabilité audio sur une plus longue durée et la sortie analogique. Le haut-parleur et les jacks MIDI restent à qualifier. Le firmware Brain actuel initialise la broche RX du MIDI TRS et laisse le TX à `UART_PIN_NO_CHANGE`. La broche TX et le brochage du jack sont à confirmer pour la sortie MIDI. La qualification du 16/8 et d’autres paquets reste ouverte.
+Il faudra mesurer la latence des commandes, la fluidité de l’écran, la stabilité audio sur une plus longue durée et la sortie analogique. Le haut-parleur et les jacks MIDI restent à qualifier. Le firmware Brain actuel initialise la broche RX du MIDI TRS et laisse le TX à `UART_PIN_NO_CHANGE`. La broche TX et le brochage du jack sont à confirmer pour la sortie MIDI. La qualification du 16/8 et d’autres paquets reste ouverte.

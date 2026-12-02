@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modulox · FM‑1</title>
+  <link rel="stylesheet" href="/control.css">
+  <script defer src="/control.js"></script>
+</head>
+<body>
+  <main>
+    <header>
+      <h1>Modulox <span>FM‑1</span></h1>
+      <p id="status" role="status">Connexion…</p>
+    </header>
+    <div class="firmware">
+      <label for="packages">Firmware</label>
+      <select id="packages"><option value="">Choisir un fichier .fwsc</option></select>
+      <button id="start" type="button">Démarrer</button>
+      <button id="stop" type="button">Arrêter</button>
+      <label class="upload">Importer <input id="upload" type="file" accept=".fwsc"></label>
+    </div>
+    <p id="error" role="alert" hidden></p>
+    <section class="instrument" aria-label="Façade FM‑1">
+      <div class="screen">
+        <canvas id="lcd" width="240" height="240" aria-label="Écran du firmware"></canvas>
+      </div>
+      <div class="side">
+        <label class="volume">Master <input id="master" type="range" min="0" max="1023" value="768"></label>
+        <div id="encoders" class="encoders" aria-label="Encodeurs"></div>
+        <div id="buttons" class="controls" aria-label="Boutons du firmware"></div>
+      </div>
+      <div class="keyboard">
+        <div class="keyboard-toolbar">
+          <button id="hold" type="button" aria-pressed="false">Maintien</button>
+          <button id="release" type="button">Relâcher les touches</button>
+        </div>
+        <div id="notes" class="notes" aria-label="Touches de jeu"></div>
+      </div>
+    </section>
+    <details>
+      <summary>Assignations MIDI</summary>
+      <div class="midi">
+        <button id="connect-midi" type="button">Connecter un contrôleur</button>
+        <label for="targets">Commande</label>
+        <select id="targets"></select>
+        <button id="learn" type="button">Apprendre</button>
+        <button id="forget" type="button">Effacer</button>
+        <output id="mapping"></output>
+      </div>
+    </details>
+  </main>
+</body>
+</html>

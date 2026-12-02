@@ -22,6 +22,17 @@ PROBE_CONSOLE = 0x1001
 FELUCCA_SHA = "fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe"
 
 
+def enumerated_ports():
+    for _ in range(3):
+        try:
+            return list(comports())
+        except (FileNotFoundError, TypeError):
+            # pySerial on Linux can see an ACM node whose USB sysfs files
+            # disappear while the board switches USB modes.
+            time.sleep(0.1)
+    return []
+
+
 def command(port, text):
     port.write((text + "\n").encode("ascii"))
 
@@ -77,7 +88,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
     result = None
     stream_started = False
     while time.monotonic() < deadline:
-        ports = [port for port in comports() if port.vid == ESPRESSIF]
+        ports = [port for port in enumerated_ports() if port.vid == ESPRESSIF]
         consoles = [port.device for port in ports if port.pid == PROBE_CONSOLE
                     and port.device not in initial_consoles]
         if len(consoles) == 1:
@@ -103,12 +114,12 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                                     print("Original Felucca package delivered.", flush=True)
                                 except RuntimeError as error:
                                     print(error, flush=True)
-                        elif not any(port.device == consoles[0] for port in comports()):
+                        elif not any(port.device == consoles[0] for port in enumerated_ports()):
                             break
                 if ready:
                     stream_started = True
                     try:
-                        result = subprocess.run([*stream, "--link", consoles[0]], timeout=85).returncode
+                        result = subprocess.run([*stream, consoles[0]], timeout=85).returncode
                     except (OSError, subprocess.TimeoutExpired) as error:
                         print(f"FM1 stream error: {error}", flush=True)
                         result = 1
@@ -140,6 +151,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", required=True, help="Port of the connected 32/16 MiB Brain")
     parser.add_argument("--stream-executable", type=Path, help="Linux FM-1 probe executable for the USB link image")
+    parser.add_argument("--web-port", type=int, help="Serve the playable web panel instead of the scripted benchmark")
+    parser.add_argument("--web-data", type=Path, help="Persistent firmware directory for the web panel")
     parser.add_argument("image", type=Path)
     parser.add_argument("package", type=Path)
     args = parser.parse_args()
@@ -155,13 +168,22 @@ def main():
     ):
         parser.error("Expected the dedicated FM-1 probe application image")
     stream = None
+    if args.web_port and (not args.stream_executable or not args.web_data):
+        parser.error("--web-port requires --stream-executable and --web-data")
     if args.stream_executable:
         executable = args.stream_executable.resolve()
         if not executable.is_file():
             parser.error("The FM-1 stream executable is missing")
-        stream = [executable, args.package.resolve()]
+        if args.web_port:
+            stream = [
+                sys.executable, Path(__file__).with_name("control.py"), "--binary", executable,
+                "--package", args.package.resolve(), "--port", str(args.web_port),
+                "--data", args.web_data.resolve(), "--seconds", "69", "--device",
+            ]
+        else:
+            stream = [executable, args.package.resolve(), "--link"]
 
-    ports = list(comports())
+    ports = enumerated_ports()
     target = next((port for port in ports if port.device.upper() == args.port.upper()), None)
     if not target or (target.vid, target.pid) != (ESPRESSIF, BRAIN_CDC):
         parser.error("Select the currently enumerated Modulox CDC port")
