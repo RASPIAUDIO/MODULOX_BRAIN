@@ -32,6 +32,8 @@ Le délai de mesure a été atteint pendant le démarrage du firmware invité, a
 
 Avec le décodeur indexé, le même boîtier a atteint le point de contrôle de 100 ms en 40,71 s, puis celui de 250 ms en 64,89 s, avec les mêmes empreintes que le PC. À la limite de 80,00 s, il avait exécuté 112 924 029 cycles invités, soit 470,52 ms à 240 MHz. Le banc a mesuré un minimum de 5,75 Mio de PSRAM libre et a vérifié le retour au même Brain.
 
+Le script embarqué utilise désormais `opt-level=s`. Sur le 32/16, cette compilation a atteint 628,96 ms invités en 80,00 s et produit une image de 1 511 664 octets. [Comparaison des profils de compilation et du cache](PERFORMANCES.md#options-de-compilation-et-cache-du-brain)
+
 ## Exécution sur Raspberry Pi 5
 
 Le JIT du Raspberry Pi 5 a exécuté 4,5 secondes invitées en 3,12 secondes réelles, avec les neuf empreintes LCD et PCM de la référence PC. La partie qui joue l’accord a exécuté 1,2 seconde invitée en 0,89 seconde réelle.

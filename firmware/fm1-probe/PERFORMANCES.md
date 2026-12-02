@@ -15,6 +15,17 @@ Sur l’ESP32‑S3, le démarrage mesuré est environ 437 fois plus lent que le 
 
 Un premier changement du décodeur embarqué réduit la liste de classes à vérifier en l’indexant sur le premier octet. Sur le même Brain, le point de contrôle à 100 ms invités est passé de 44,53 à 40,71 s réelles, soit 8,6 % de temps en moins. En 80,00 s réelles, l’essai a atteint 470,52 ms invités, contre 183,18 ms en 80,13 s pour la référence. La PSRAM libre est descendue à 5,75 Mio et la première note du scénario restait à venir. Sur PC, les neuf points de contrôle de Felucca correspondent à la référence pour les cycles, le PCM et l’écran.
 
+### Options de compilation et cache du Brain
+
+| Variante du décodeur indexé | Taille de l’image | Temps invité atteint en 80 s |
+|---|---:|---:|
+| Rust `opt-level=z`, limite à 32 768 micro-opérations en cache | 1 445 840 octets | 470,52 ms |
+| Rust `opt-level=z`, limite portée à 65 536 | 1 446 368 octets | 471,89 ms |
+| Rust `opt-level=s`, limite initiale | 1 511 664 octets | 628,96 ms |
+| Rust `opt-level=3`, limite initiale | 1 708 544 octets | Image hors du slot OTA de 1 572 864 octets |
+
+Le relevé avec le cache agrandi comptait 3 173 blocs, 21 097 micro-opérations et zéro purge. Le second cœur invité était encore à l’arrêt. La compilation `s` est retenue pour le banc. Elle a atteint 600 ms invités en 75,50 s, avec les mêmes empreintes PCM et LCD que la référence PC jusqu’à ce point, et un minimum de 5,45 Mio de PSRAM libre. Le démarrage mesuré demande encore environ 127 fois le temps invité. Le retour au build Brain d’origine a été vérifié après les deux essais OTA.
+
 Le Pi 5 a piloté la dalle, le jack audio et le haut-parleur du vrai Brain en USB. Felucca a tourné 125 s lors de l’essai de démarrage automatique, avec une fin de flux vérifiée et zéro trame manquante. Ce montage valide la séparation entre le moteur d’émulation et les périphériques du Modulox. Le mode autonome dans le boîtier reste à valider. Les essais ont rétabli le build Brain `1.7.0-dev.1` d’origine. La validation physique des jacks MIDI et du modèle 16/8 reste à faire.
 
 ## Mesurer un nouveau modèle

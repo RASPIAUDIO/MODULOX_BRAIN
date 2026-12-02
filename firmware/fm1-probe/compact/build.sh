@@ -55,6 +55,6 @@ mkdir "$out/probe"
 cp -r "$here/../src" "$out/probe/src"
 sed "s|{ git = .* }|{ path = \"$workspace/crates/fm1-soc\" }|" "$here/../Cargo.toml" > "$out/probe/Cargo.toml"
 cargo run --manifest-path "$out/probe/Cargo.toml" --release -- "${FM1_PACKAGE:?Set FM1_PACKAGE to the official package}"
-CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo "+${FM1_RUST_TOOLCHAIN:-esp}" build \
+CARGO_PROFILE_RELEASE_OPT_LEVEL=s cargo "+${FM1_RUST_TOOLCHAIN:-esp}" build \
     --manifest-path "$out/probe/Cargo.toml" --release --lib \
     --target xtensa-esp32s3-espidf -Zbuild-std=std,panic_abort
