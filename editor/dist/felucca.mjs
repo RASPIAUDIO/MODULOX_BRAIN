@@ -83,7 +83,7 @@ async function connect(selected) {
       $("jack-pct").value = device.jackLevel + " %";
     }
     screen = { frame: ctx.createImageData(spec.width, spec.height), since: 0, first: 0, anchor: 0, changed: false };
-    status(tr("Felucca connecté · son sur le Modulox"));
+    status(`${tr("Felucca connecté · son sur le Modulox")} · ${device.version}`);
     scheduleScreen();
   } catch (error) {
     await disconnect(false);

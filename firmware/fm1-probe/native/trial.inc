@@ -2,6 +2,39 @@
 #include <stdatomic.h>
 #include <stdbool.h>
 
+#ifdef FELUCCA_POLYPHONY_BENCH
+#define SOFT_STEP(base, take, n) \
+    {"soft_pad_" #take "_" #n, (base) + 8000u * (n) - 2000u, (n)}, \
+    {"rest", (base) + 8000u * (n), 0}
+#define SOFT_SWEEP(base, take) \
+    SOFT_STEP(base, take, 1), SOFT_STEP(base, take, 2), SOFT_STEP(base, take, 3), SOFT_STEP(base, take, 4), \
+    SOFT_STEP(base, take, 5), SOFT_STEP(base, take, 6), SOFT_STEP(base, take, 7), SOFT_STEP(base, take, 8)
+
+static const struct phase {
+    const char *name;
+    uint32_t end_ms;
+    uint8_t requested;
+} phases[] = {
+    {"boot", 2000, 0},
+#ifdef FELUCCA_AUDIO_PROFILE
+    {"soft_pad_1_8", 8000, 8}, {"rest", 10000, 0},
+    {"saw_setup", 12000, 0}, {"saw_lead_1_8", 24000, 8}, {"rest", 26000, 0},
+    {"saw_lead_2_8", 38000, 8}, {"rest", 40000, 0},
+#else
+    SOFT_SWEEP(2000, 1), SOFT_SWEEP(66000, 2), SOFT_SWEEP(130000, 3),
+    {"saw_setup", 196000, 0},
+    {"saw_lead_1_8", 208000, 8}, {"rest", 210000, 0},
+    {"saw_lead_2_8", 222000, 8}, {"rest", 224000, 0},
+    {"saw_lead_3_8", 236000, 8}, {"rest", 238000, 0},
+#endif
+};
+#ifdef FELUCCA_AUDIO_PROFILE
+enum { SAW_SETUP = 3 };
+#else
+enum { SAW_SETUP = 1 + 3 * 16 };
+#endif
+static const uint8_t chord[] = {48, 51, 55, 58, 62, 65, 69, 71};
+#else
 struct phase {
     const char *name;
     uint32_t end_ms;
@@ -14,17 +47,27 @@ static const struct phase phases[] = {
     {"poly_release", 9000}, {"demo", 14500},
     {"interactive", 30000},
 };
+static const uint8_t chord[] = {48, 52, 55, 60, 64, 67, 72, 76};
+static int16_t original_voice_mode;
+#endif
 
 struct measurements {
     uint32_t us, calc_us, max_us, wait_max_us, late, frames, stereo, peak_l, peak_r;
     uint32_t errors, underruns, voices, shed, midi_drops;
+#ifdef FELUCCA_POLYPHONY_BENCH
+    uint32_t steady_frames, steady_calc_us, held_min, meter_q8, clips;
+#endif
+#ifdef FELUCCA_AUDIO_PROFILE
+    uint32_t parts_cycles, engine_cycles, buses_cycles, reverb_cycles, pcm_crc;
+#endif
+#ifdef FELUCCA_DUAL_VOICES
+    uint32_t worker_cycles, worker_voices, dispatches;
+#endif
 };
 
-static const uint8_t chord[] = {48, 52, 55, 60, 64, 67, 72, 76};
 static struct measurements reports[sizeof phases / sizeof phases[0]];
 static atomic_uint ready;
 static uint32_t phase_start_us, first_signal_us;
-static int16_t original_voice_mode;
 
 static unsigned sample_peak(int32_t sample)
 {
@@ -40,6 +83,17 @@ static void note(uint8_t status, uint8_t pitch, uint8_t velocity)
 
 static void transition(unsigned next)
 {
+#ifdef FELUCCA_POLYPHONY_BENCH
+    if (next == SAW_SETUP) {
+        apply_preset_to(&trk[0], 0);   // ANALOG / SAW LEAD with its factory effect sends.
+        trk[0].p[P_LEVEL] = TP[P_LEVEL].def;
+        trk[0].p[P_VOICE] = V_POLY;
+    }
+    for (unsigned i = 0; i < phases[next - 1].requested; ++i)
+        note(0x80, chord[i], 0);
+    for (unsigned i = 0; i < phases[next].requested; ++i)
+        note(0x90, chord[i], 90);
+#else
     if (next == ONE_NOTE) note(0x90, 48, 100);
     if (next == RELEASE) note(0x80, 48, 0);
     if (next == POLY_CHORD) {
@@ -55,6 +109,7 @@ static void transition(unsigned next)
         trk[0].p[P_VOICE] = original_voice_mode;
         m5_demo();
     }
+#endif
 }
 
 static unsigned voices_active(void)
@@ -62,7 +117,11 @@ static unsigned voices_active(void)
     unsigned count = 0;
     for (unsigned part = 0; part < NPART; ++part) {
         for (unsigned voice = 0; voice < NVOICE; ++voice)
+#ifdef FELUCCA_POLYPHONY_BENCH
+            count += trk[part].v[voice].active && trk[part].v[voice].gate;
+#else
             count += trk[part].v[voice].active != 0;
+#endif
     }
     return count;
 }
@@ -82,16 +141,24 @@ static void audio_worker(void)
         const uint32_t before_lock = hw_us();
         hw_lock();
         const uint32_t locked = hw_us();
+#ifndef FELUCCA_POLYPHONY_BENCH
         if (phase >= DEMO) {
             uint8_t bytes[64];
             const int received = hw_midi_read(bytes, sizeof bytes);
             for (int i = 0; i < received; ++i) um_byte(bytes[i]);
             if (hw_demo_toggle()) transport_req = song.playing ? 2u : 1u;
         }
+#endif
         m5_ticks = (uint32_t)((uint64_t)frames * 24000000u / FS);
         fm1_ms = (uint32_t)((uint64_t)frames * 1000u / FS);
 
         render_started_us = hw_us();
+#ifdef FELUCCA_AUDIO_PROFILE
+        profile_parts = profile_engine = profile_buses = profile_reverb = 0;
+#endif
+#ifdef FELUCCA_DUAL_VOICES
+        profile_worker = profile_worker_voices = profile_dispatches = 0;
+#endif
         rendering = 1;
         fm1_alnk0_irq();
         rendering = 0;
@@ -103,11 +170,34 @@ static void audio_worker(void)
         stats.late += hw_us() - before_lock > HALF_FRAMES * 1000000u / FS;
         const unsigned voices = voices_active();
         if (voices > stats.voices) stats.voices = voices;
+#ifdef FELUCCA_POLYPHONY_BENCH
+        const uint32_t start_ms = phase ? phases[phase - 1].end_ms : 0;
+        if (fm1_ms - start_ms >= (phase > SAW_SETUP ? 2000u : 1200u)) {
+            if (!stats.steady_frames || voices < stats.held_min) stats.held_min = voices;
+            stats.steady_frames += HALF_FRAMES;
+            stats.steady_calc_us += render_us;
+#ifdef FELUCCA_AUDIO_PROFILE
+            stats.parts_cycles += profile_parts;
+            stats.engine_cycles += profile_engine;
+            stats.buses_cycles += profile_buses;
+            stats.reverb_cycles += profile_reverb;
+#endif
+#ifdef FELUCCA_DUAL_VOICES
+            stats.worker_cycles += profile_worker;
+            stats.worker_voices += profile_worker_voices;
+            stats.dispatches += profile_dispatches;
+#endif
+        }
+        stats.meter_q8 = song.cpu_q8;
+#endif
         hw_unlock();
 
         const int32_t *output = &abuf[m5_half * HALF_WORDS];
         for (unsigned i = 0; i < HALF_WORDS; i += 2) {
             const int32_t left = output[i] >> 8, right = output[i + 1] >> 8;
+#ifdef FELUCCA_POLYPHONY_BENCH
+            stats.clips += (left > 32767 || left < -32768) + (right > 32767 || right < -32768);
+#endif
             pcm[i] = left > 32767 ? 32767 : left < -32768 ? -32768 : (int16_t)left;
             pcm[i + 1] = right > 32767 ? 32767 : right < -32768 ? -32768 : (int16_t)right;
             const unsigned peak_l = sample_peak(pcm[i]), peak_r = sample_peak(pcm[i + 1]);
@@ -117,6 +207,9 @@ static void audio_worker(void)
         }
         if (!first_signal_us && (stats.peak_l > 256 || stats.peak_r > 256))
             first_signal_us = hw_us();
+#ifdef FELUCCA_AUDIO_PROFILE
+        stats.pcm_crc = esp_rom_crc32_le(stats.pcm_crc, (const uint8_t *)pcm, sizeof pcm);
+#endif
         hw_audio_write(pcm, HALF_FRAMES);
         m5_half ^= 1u;
         frames += HALF_FRAMES;
@@ -137,9 +230,11 @@ static void audio_worker(void)
             reports[phase] = stats;
             memset(&stats, 0, sizeof stats);
             atomic_store_explicit(&ready, ++phase, memory_order_release);
-            hw_lock();
-            transition(phase);
-            hw_unlock();
+            if (phase < count) {
+                hw_lock();
+                transition(phase);
+                hw_unlock();
+            }
         }
     }
 }
@@ -152,6 +247,15 @@ void felucca_start(uint8_t *flash_image)
     nor = flash_image;
     memset(nor, 0xff, NOR_SIZE);
     m5_power_on();
+#ifdef FELUCCA_POLYPHONY_BENCH
+    apply_preset_to(&trk[0], 1);   // ANALOG / SOFT PAD, matching compare_polyphony.py.
+    trk[0].p[P_LEVEL] = 86;
+    trk[0].p[P_PAN] = 0;
+    trk[0].p[P_REL] = 38;
+    trk[0].p[P_CHOR] = 60;
+    trk[0].p[P_DLY] = 20;
+    trk[0].p[P_REV] = 70;
+#endif
     hw_present();
     printf("Felucca native version=%s rate=%u block_frames=%u splash_us=%lu\n",
            FELUCCA_VERSION, (unsigned)FS, (unsigned)HALF_FRAMES, (unsigned long)hw_us());
@@ -190,11 +294,36 @@ void felucca_start(uint8_t *flash_image)
                    (unsigned long)m->late, (unsigned long)m->underruns, (unsigned long)m->errors,
                    (unsigned long)m->voices, (unsigned long)m->shed, (unsigned long)m->midi_drops,
                    (unsigned long)m->peak_l, (unsigned long)m->peak_r, (unsigned long)m->stereo);
+#ifdef FELUCCA_POLYPHONY_BENCH
+            const unsigned requested = phases[logged].requested;
+            printf("Felucca polyphony phase=%s requested=%u held_min=%lu steady_frames=%lu "
+                   "steady_render_us=%lu meter_cpu_pct=%lu clips=%lu end_ms=%lu\n",
+                   phases[logged].name, requested, (unsigned long)m->held_min, (unsigned long)m->steady_frames,
+                   (unsigned long)m->steady_calc_us, (unsigned long)(m->meter_q8 * 100u / 256u),
+                   (unsigned long)m->clips, (unsigned long)phases[logged].end_ms);
+#ifdef FELUCCA_AUDIO_PROFILE
+            printf("Felucca audio experiment=%s phase=%s parts_cycles=%lu engine_cycles=%lu "
+                   "buses_cycles=%lu reverb_cycles=%lu pcm_crc=%08lx\n", AUDIO_EXPERIMENT, phases[logged].name,
+                   (unsigned long)m->parts_cycles, (unsigned long)m->engine_cycles, (unsigned long)m->buses_cycles,
+                   (unsigned long)m->reverb_cycles, (unsigned long)m->pcm_crc);
+#endif
+#ifdef FELUCCA_DUAL_VOICES
+            printf("Felucca dual phase=%s worker_cycles=%lu worker_voices=%lu dispatches=%lu\n",
+                   phases[logged].name, (unsigned long)m->worker_cycles, (unsigned long)m->worker_voices,
+                   (unsigned long)m->dispatches);
+            if (requested == 8 && (m->dispatches != m->steady_frames / CTL || m->worker_voices != m->dispatches * 4u))
+                result = 1;
+#endif
+            if (m->errors || (logged && m->underruns) || (requested &&
+                (m->held_min != requested || !m->peak_l || !m->peak_r || m->late || m->shed || m->clips)))
+                result = 1;
+#else
             // The first phase counts the start-up of an initially empty DMA ring.
             if (m->errors || (logged != BOOT && m->underruns) ||
                 ((logged == EIGHT_NOTES || logged == POLY_CHORD || logged == DEMO) &&
                  (!m->peak_l || !m->peak_r)) || (logged == POLY_CHORD && m->voices != NVOICE))
                 result = 1;
+#endif
             ++logged;
         }
         hw_delay_ms(1);

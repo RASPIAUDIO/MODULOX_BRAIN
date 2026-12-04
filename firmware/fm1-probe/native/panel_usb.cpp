@@ -26,6 +26,7 @@ esp_timer_handle_t deadline;
 std::atomic<bool> ready;
 std::atomic<unsigned> audio_peak;
 std::atomic<unsigned> audio_blocks;
+std::atomic<unsigned> parallel_blocks, late_blocks;
 bool pending;
 
 bool send_bytes(const void* data, size_t size)
@@ -57,9 +58,11 @@ void info()
     for (unsigned i = 0; i < 32; ++i) std::snprintf(digest + 2 * i, 3, "%02x", app->app_elf_sha256[i]);
     const int size = std::snprintf(json, sizeof json,
         "{\"version\":\"%s\",\"buildId\":\"%s\",\"mode\":\"felucca\",\"model\":\"modulox-brain-s3-32m16m\","
-        "\"ready\":%s,\"pendingVerify\":%s,\"blocks\":%u,\"peak\":%u,\"i2sErrors\":%u,\"underruns\":%u,\"jackLevel\":%d}",
+        "\"ready\":%s,\"pendingVerify\":%s,\"blocks\":%u,\"peak\":%u,\"i2sErrors\":%u,\"underruns\":%u,\"jackLevel\":%d,"
+        "\"parallelBlocks\":%u,\"renderLate\":%u}",
         app->version, digest, ready.load() ? "true" : "false", pending ? "true" : "false",
-        audio_blocks.load(), audio_peak.load(), unsigned(hw_audio_errors()), unsigned(hw_audio_underruns()), hw_jack_level());
+        audio_blocks.load(), audio_peak.load(), unsigned(hw_audio_errors()), unsigned(hw_audio_underruns()), hw_jack_level(),
+        parallel_blocks.load(std::memory_order_relaxed), late_blocks.load(std::memory_order_relaxed));
     body(json, size);
 }
 
@@ -199,8 +202,10 @@ extern "C" int hw_next_event(FeluccaEvent* event)
 
 extern "C" void hw_panel_ready() { ready.store(true); }
 
-extern "C" void hw_audio_meter(unsigned peak)
+extern "C" void hw_audio_meter(unsigned peak, unsigned parallel, unsigned late)
 {
     audio_peak.store(peak, std::memory_order_relaxed);
     audio_blocks.fetch_add(1, std::memory_order_relaxed);
+    parallel_blocks.store(parallel, std::memory_order_relaxed);
+    late_blocks.store(late, std::memory_order_relaxed);
 }

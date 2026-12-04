@@ -70,8 +70,9 @@ def info(port):
 
 
 def transfer(port, image):
+    # Configure the host timeout before flash erase can stall the USB device.
+    port.timeout = 30
     command(port, f"FWBEGIN {len(image)} {hashlib.sha256(image).hexdigest()}")
-    port.timeout = 30  # Flash erase runs before the first acknowledgement.
     try:
         expect(port, b"OK 0", "FWBEGIN")
         port.timeout = 5
@@ -123,7 +124,7 @@ def wait_for_rollback(previous, deadline, initial_consoles, package, stream=None
                         line = console.readline()
                         if line:
                             print(line.decode("utf-8", "replace").rstrip(), flush=True)
-                            if package and not budget_seen and line.startswith(b"FM1 probe budget_s="):
+                            if not budget_seen and line.startswith(b"FM1 probe budget_s="):
                                 seconds = line.strip().split(b"=", 1)[1]
                                 if seconds.isdigit() and 1 <= int(seconds) <= 1800:
                                     deadline = max(deadline, time.monotonic() + int(seconds) + 60)

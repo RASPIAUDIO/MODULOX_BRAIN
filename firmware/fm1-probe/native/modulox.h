@@ -29,6 +29,11 @@ int hw_demo_toggle(void);
 void hw_finish(int result);
 void felucca_start(uint8_t *flash_image);
 
+#ifdef FELUCCA_DUAL_VOICES
+void hw_dispatch_voices(void (*job)(void));
+void hw_join_voices(void);
+#endif
+
 #ifdef FELUCCA_WEB_PANEL
 typedef struct {
     char kind;
@@ -41,7 +46,7 @@ void hw_set_speaker(unsigned output, int db);
 void hw_set_jack(unsigned percent);
 int hw_jack_level(void);
 void hw_panel_ready(void);
-void hw_audio_meter(unsigned peak);
+void hw_audio_meter(unsigned peak, unsigned parallel_blocks, unsigned late_blocks);
 #endif
 
 #ifdef __cplusplus

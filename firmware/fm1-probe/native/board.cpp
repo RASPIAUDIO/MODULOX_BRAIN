@@ -28,7 +28,11 @@
 
 namespace {
 constexpr uint32_t side = 240;
+#ifdef FELUCCA_POLYPHONY_BENCH
+constexpr unsigned run_seconds = 243;
+#else
 constexpr unsigned run_seconds = 34;
+#endif
 constexpr auto midi_uart = UART_NUM_2;
 constexpr auto play_button = GPIO_NUM_1;
 
@@ -45,6 +49,20 @@ void (*audio_entry)();
 uint32_t x0, y0, x1, y1;
 bool draw_pending;
 bool screen_on = true;
+#ifdef FELUCCA_DUAL_VOICES
+TaskHandle_t voice_task;
+SemaphoreHandle_t voice_finished;
+std::atomic<void (*)(void)> voice_job;
+
+void voice_worker(void*)
+{
+    for (;;) {
+        ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+        voice_job.load(std::memory_order_acquire)();
+        xSemaphoreGive(voice_finished);
+    }
+}
+#endif
 unsigned presented;
 uint32_t first_lcd_us;
 
@@ -64,6 +82,9 @@ void sound_init()
     start_headphone_codec();
 #ifdef FELUCCA_WEB_PANEL
     hw_set_jack(FELUCCA_JACK_DEFAULT);
+#elif defined(FELUCCA_POLYPHONY_BENCH)
+    set_headphone_volume(45);
+    stop_speaker();
 #else
     set_headphone_volume(50);
     const auto speaker = speaker_controls();
@@ -189,12 +210,30 @@ extern "C" uint32_t hw_audio_underruns() { return underruns.load(std::memory_ord
 
 extern "C" int hw_start_audio(void (*entry)())
 {
+#ifdef FELUCCA_DUAL_VOICES
+    voice_finished = xSemaphoreCreateBinary();
+    if (!voice_finished || xTaskCreatePinnedToCore(voice_worker, "felucca_voices", 4096, nullptr, 20, &voice_task, 0) != pdPASS)
+        return false;
+#endif
     audio_entry = entry;
     return xTaskCreatePinnedToCore([](void*) {
         audio_entry();
         vTaskDelete(nullptr);
     }, "felucca_audio", 8192, nullptr, 20, nullptr, 1) == pdPASS;
 }
+
+#ifdef FELUCCA_DUAL_VOICES
+extern "C" void hw_dispatch_voices(void (*job)(void))
+{
+    voice_job.store(job, std::memory_order_release);
+    xTaskNotifyGive(voice_task);
+}
+
+extern "C" void hw_join_voices()
+{
+    xSemaphoreTake(voice_finished, portMAX_DELAY);
+}
+#endif
 
 extern "C" int hw_midi_read(uint8_t* bytes, uint32_t capacity)
 {
@@ -286,6 +325,7 @@ extern "C" void app_main()
 #else
     printf("Felucca native slot=%s clock_mhz=240 boot_us=%lu\n", running->label,
            static_cast<unsigned long>(hw_us()));
+    printf("FM1 probe budget_s=%u\n", run_seconds);
     fflush(stdout);
 #endif
     felucca_start(storage);

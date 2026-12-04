@@ -32,12 +32,87 @@ Pour construire l’image utilisée par le configurateur, ajouter `-D FELUCCA_WE
 
 Le configurateur utilise Web Serial pour envoyer les gestes et lire le miroir LCD, et Web MIDI pour les contrôleurs externes. Le Modulox confirme son premier démarrage après la connexion du navigateur, une fois l’écran et l’audio démarrés. Avant cette confirmation, le retour à Brain est automatique au bout de 120 s. [Utiliser la façade dans le configurateur](../../../editor/README.md#felucca-sur-modulox)
 
+La version `1.7.0-felucca.4` compile le noyau SAW/LP en RAM d’instructions et active le partage des voix ANALOG testé par `dual_early`. Le diagnostic `FLINFO` fournit le nombre de sous-blocs parallélisés (`parallelBlocks`) et le nombre de blocs hors délai (`renderLate`). Le noyau et la répartition s’activent selon les conditions décrites ci-dessous.
+
+L’image jouable a été installée et confirmée par le protocole USB du configurateur sur le Brain 32/16. Avec huit notes USB tenues sur SOFT PAD, elle a traité 14 148 sous-blocs parallèles pendant la lecture de 28 captures du miroir LCD. Les compteurs de retard, d’erreur d’écriture et de rupture I2S sont restés à zéro.
+
 ## Lire les mesures
 
 - `wall_us` inclut l’attente du DMA I2S. `render_us` additionne la durée des appels audio de Felucca. `render_max_us` est le temps maximal d’un appel.
 - Un bloc de 128 trames dispose de 2 902 µs à 44,1 kHz. `late` signale un calcul prenant plus, en incluant l’attente du verrou. `underruns` compte les débordements de la file de descripteurs libres de l’I2S. `writes_failed` compte les écritures échouées ou incomplètes.
 - `voices` indique le nombre maximal de voix simultanées effectivement actives. `shed` compte les voix que Felucca a retirées en réponse à une surcharge. Les compteurs décrivent l’essai sur le boîtier.
 - Pour refaire la comparaison en mode interprété, compiler `compact/build.sh` avec `FM1_PROBE_MHZ=40 FM1_PROBE_SCENARIO=midi8 FM1_STACK_COUNTER=1` et le paquet officiel 1.8.3, puis lier le projet IDF dans un dossier distinct avec `FM1_PROBE_ARCHIVE` et `FM1_PROBE_SECONDS=650`. Lancer `run_ota.py` avec l’image interprétée et le paquet 1.8.3. Les événements et limites de phase du passage d’usine sont les mêmes.
+
+## Comparer deux boîtiers physiques
+
+`compare_polyphony.py` rejoue le même test sur le FM‑1 (paquet officiel Felucca 1.8.3) et le Brain 32/16 (Felucca.3, port natif de la même révision DSP). La piste 1 joue **ANALOG / SOFT PAD / POLY**. Le script charge le preset d’usine par Program Change et fixe les valeurs MIDI de chorus à 60, delay à 20, réverbération à 70, niveau de piste à 86, panoramique au centre et release à 38. Huit notes de référence sont d’abord jouées seules. Viennent ensuite trois passages de 1 à 8 notes tenues pendant six secondes à chaque palier, à la vélocité 90.
+
+1. Sur chaque boîtier, partir d’un projet de test vierge et garder la piste 1 sélectionnée sur **ANALOG**. Utiliser les paramètres globaux d’usine à 120 BPM (chorus rate 40, depth 60, delay 1/8, feedback 60, color 70, mix 90, réverbération HALL, size 90, damp 60, valeurs internes Felucca). Garder le transport arrêté, le routage MIDI `CH1–4`, les réglages d’arpégiateur et de slicer désactivés et les CC en assignation d’usine. Laisser l’écran sur HOME et fermer la façade web au moment de lancer le script, pour libérer le port série du S3.
+2. Sur FM‑1, activer la console USB dans les menus Felucca et utiliser `2ND CORE OFF` pour le passage de référence, puis redémarrer. Noter le bootloader du FM‑1 dans le relevé. Un essai supplémentaire avec le second cœur actif s’effectue dans un autre dossier en réglant `2ND CORE ON`, en redémarrant et en ajoutant `--fm1-core2`.
+3. Relier successivement chaque jack casque à la **même entrée ligne stéréo** du PC, avec le même câble. Couper l’écoute directe sur les enceintes. Garder les réglages de l’entrée ligne fixes et régler le niveau casque de chaque appareil pour avoir de la marge à huit notes. Au besoin faire un passage court avec `--repeats 1` pour vérifier la capture. L’USB du FM‑1 reçoit les notes MIDI et expose sa console. Celui du S3 reçoit les mêmes octets MIDI via le protocole série Felucca déjà utilisé par le configurateur.
+
+Depuis `firmware/fm1-probe/native`, en remplaçant les exemples de ports, de nom MIDI et d’index audio par les valeurs de `--devices` :
+
+```powershell
+python -m pip install numpy sounddevice pyserial mido python-rtmidi
+python compare_polyphony.py --devices
+python compare_polyphony.py fm1 --serial COM71 --midi-out 'Felucca 0' --audio-input 30 --output fm1-pass1
+python compare_polyphony.py s3 --serial COM58 --audio-input 30 --output s3-pass1
+```
+
+Chaque dossier contient `audio.wav` (jack stéréo à 48 kHz), `trace.json` (horodatages, compteurs bruts et identité de la carte) et `paliers.csv` (notes repérées, écrêtage, creux d’énergie, transitoires suspects et compteurs par palier). Un palier est retenu quand toutes les notes demandées restent présentes, que les compteurs restent stables et que l’écoute du WAV confirme l’absence de craquements. L’analyse automatique examine le sustain après l’attaque et permet de localiser les paliers dans le WAV pour vérifier aussi les transitions. Les compteurs du FM‑1 signalent les blocs audio en retard et les voix retirées. Ceux du S3 dans le firmware déjà publié signalent les ruptures et erreurs I2S. Une référence seule absente ou une erreur de capture invalide le passage.
+
+Felucca 1.8.3 plafonne à huit voix partagées. Si les deux boîtiers atteignent huit voix propres, le test donne un plafond de cette version sur ce patch. Pour mesurer la marge de calcul au-delà, il faudra utiliser une charge plus lourde à huit voix ou compiler deux variantes avec le même plafond relevé.
+
+Le développeur a [relevé 17 % de charge à huit voix sur le FM‑1 avec ANALOG / SAW LEAD](https://github.com/hugelton/Felucca/blob/d187f2fb33564db862219f3c155e629bd8ffd5f2/firmware/src/eng_adpcm.c#L16-L24), lors d’un essai Felucca 1.7.0 sur un seul cœur DSP. Les [mesures historiques du Modulox S3](../mesures/felucca-native-s3.csv) donnent huit voix avec le patch de démarrage forcé en POLY, environ 40 % du cœur audio et zéro rupture I2S sur l’accord de deux secondes. Les versions, les réglages et la méthode de chronométrage diffèrent. Comparer les nouvelles captures côte à côte pour évaluer ce patch.
+
+### Mesurer le temps de rendu sur le S3
+
+Ajouter `-D FELUCCA_POLYPHONY_BENCH=ON` à la commande de compilation native, dans un dossier de build distinct, puis lancer `run_ota.py --native-felucca` depuis Brain avec l’image compilée. Le banc coupe le haut-parleur, laisse le jack actif et lance les trois balayages SOFT PAD. Il joue ensuite trois accords SAW LEAD en POLY, avec les envois d’effets du preset d’usine. Chaque accord dure douze secondes et les dix dernières servent à mesurer la charge en régime établi. Le firmware revient automatiquement sur Brain.
+
+`held_min` donne le minimum de voix maintenues dans la fenêtre. `steady_render_us` divisé par la durée de `steady_frames` donne la charge moyenne du rendu sur le cœur audio. `meter_cpu_pct` est la lecture de fin de palier du même indicateur Felucca (`song.cpu_q8`) qu’affiche la console du FM‑1. Le chronométrage du pire bloc, les ruptures I2S, les écritures échouées, les voix retirées et les crêtes PCM restent dans le journal série.
+
+Sur le Brain 32/16 à 240 MHz, les trois passages ont tenu les huit voix sur chaque patch. Les 27 paliers n’ont enregistré ni bloc en retard, ni rupture I2S, ni voix retirée, ni écrêtage PCM. L’entrée ligne du PC n’a reçu que le bruit de fond pendant l’essai. La validation porte sur le flux numérique avant le codec. Le binaire Felucca.3 a été réinstallé après l’essai et son identité ainsi que le niveau de jack initial ont été vérifiés. [Relevé de tous les paliers](../mesures/felucca-polyphonie-s3.csv)
+
+| Patch à huit voix | Rendu moyen en régime établi | Indicateur Felucca | Pire bloc sur les trois passages |
+|---|---:|---:|---:|
+| SOFT PAD | 36,95 % | 36 % | 1 491 µs |
+| SAW LEAD | 38,25 % | 37 % | 1 540 µs |
+
+À huit voix sur SAW LEAD, l’indicateur Felucca donne 37 % sur ce S3 et 17 % dans le relevé publié sur le FM‑1. L’essai FM‑1 utilisait Felucca 1.7.0. Son accord exact et ses réglages d’effets ne sont pas détaillés dans le relevé. Le bloc audio disposait de 2 902 µs sur le S3, soit au moins 1 362 µs de marge sur le rendu de SAW LEAD lors de ces trois accords.
+
+### Profiler les étapes du DSP sur le S3
+
+Avec le banc de polyphonie, ajouter `-D FELUCCA_AUDIO_EXPERIMENT=profile` pour chronométrer un accord SOFT PAD et deux accords SAW LEAD. Le compteur de cycles Xtensa mesure le rendu des voix, les autres opérations des pistes, les bus d’effets et la réverbération incluse dans ces bus. `steady_render_us` couvre le rendu du bloc entier. Les empreintes CRC32 des trames PCM sont calculées après le rendu et comparées à chaque phase, y compris les fins de notes.
+
+Les variantes `o3`, `iram` et `saw` utilisent la même séquence et les mêmes compteurs. `o3` compile le moteur en `-O3`. `iram` place aussi les routines chaudes du moteur ANALOG, du mixage et de la réverbération HALL en RAM d’instructions. `saw` spécialise en plus les boucles ANALOG qui jouent une dent de scie sans bruit ou sans drive, en sélectionnant la boucle avant de parcourir les échantillons. Ces réglages s’activent via l’option du banc.
+
+| Variante | Charge moyenne SOFT PAD | Charge moyenne SAW LEAD | Pire bloc SAW LEAD | Minimum de RAM interne libre |
+|---|---:|---:|---:|---:|
+| Référence `-O2` | 36,96 % | 38,26 % | 1 503 µs | 103,7 Kio |
+| `-O3` | 35,61 % | 37,46 % | 1 659 µs | 103,7 Kio |
+| `-O3` + IRAM | 34,42 % | 36,00 % | 1 246 µs | 78,7 Kio |
+| `-O3` + IRAM + spécialisation SAW | 35,89 % | 38,09 % | 1 309 µs | 81,2 Kio |
+
+Sur SAW LEAD, la référence consacre 23,26 points de charge aux voix, 3,60 aux autres opérations des pistes, 6,57 aux effets (dont 4,56 à HALL) et 4,84 au reste du rendu. Les quatre variantes ont tenu huit voix sans rupture I2S et avec des empreintes PCM identiques sur les huit phases. Le meilleur gain est de 2,26 points de charge et utilise 25 Kio de RAM interne supplémentaire. La spécialisation SAW seule dans cette version augmente le temps des voix par rapport à la variante IRAM. [Mesures DSP par phase](../mesures/felucca-profil-dsp-s3.csv)
+
+### Noyau SAW/LP et répartition de quatre voix par cœur
+
+`kernel` ajoute à `iram` un noyau pour la dent de scie ANALOG avec son filtre passe-bas et sans bruit. Le noyau calcule la correction anti-repliement aux seuls échantillons proches d’un rebouclage de phase, avance la rampe de gain par additions et applique les bornes du filtre avec les instructions min/max de l’Xtensa. Il conserve les coefficients et les arrondis entiers d’origine. Les autres formes d’onde, le bruit et les plages de phase hors du domaine du noyau suivent le chemin d’origine.
+
+`dual_ref` ajoute le partage des voix à `iram`. `dual` combine ce partage avec `kernel`. Le cœur audio prépare les enveloppes et la modulation dans l’ordre d’origine. À huit voix ANALOG, chaque cœur calcule quatre voix dans un tampon séparé avant la somme entière. Les effets et la sortie I2S restent sur le cœur audio. Le partage s’applique aux blocs ANALOG sans SPREAD ni transition de moteur. `dual_early` peut envoyer les quatre premières voix pendant la préparation des quatre suivantes, lorsque les huit notes sont maintenues.
+
+Le CSV distingue le temps écoulé jusqu’au rendu complet d’un bloc et le temps de calcul des voix sur le cœur 0. `parallel_blocks` indique combien de sous-blocs de 32 échantillons ont été distribués. `core0_voice_blocks` doit valoir quatre fois ce nombre sur les accords à huit voix. Les empreintes PCM couvrent aussi les attaques, le relâchement et les queues d’effets. [Relevé du noyau et de la répartition sur deux cœurs](../mesures/felucca-saw-dual-s3.csv)
+
+| Variante sur SAW LEAD, huit voix | Temps de rendu moyen / budget du bloc | Pire bloc sur deux passages | Calcul des voix sur le cœur 0 |
+|---|---:|---:|---:|
+| `iram`, DSP d’origine sur un cœur | 36,00 % | 1 246 µs | 0 % |
+| `kernel`, noyau optimisé sur un cœur | 31,38 % | 1 125 µs | 0 % |
+| `dual_ref`, DSP d’origine sur deux cœurs | 28,07 % | 1 007 µs | 11,24 % |
+| `dual`, noyau optimisé sur deux cœurs | 25,77 % | 952 µs | 8,81 % |
+| `dual_early`, départ anticipé des quatre voix du cœur 0 | 25,67 % | 930 µs | 8,82 % |
+
+Chaque variante tient huit voix, sans retard de bloc, rupture I2S, voix coupée ni écrêtage PCM. Les cinq images produisent les mêmes empreintes PCM pour les huit phases, y compris SOFT PAD. Avec `dual_early`, le cœur 0 traite quatre voix pour chacun des 27 564 sous-blocs analysés sur les deux accords SAW LEAD. Le chronométrage du bloc complet inclut l’attente entre cœurs. Il s’agit du budget temps réel, dont l’échéance est à 2 902 µs. Les 17 % publiés sur le FM‑1 restent une référence externe sur un autre build. L’essai a utilisé des images OTA temporaires et le binaire du configurateur a été rétabli.
 
 ## Résultats sur le Modulox 32/16
 

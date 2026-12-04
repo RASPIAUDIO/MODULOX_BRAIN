@@ -104,10 +104,12 @@ static void playable_audio(void)
 {
     static int16_t pcm[HALF_WORDS];
     uint64_t frames = 0;
+    uint32_t late_blocks = 0;
     hw_audio_start(FS, HALF_FRAMES);
     for (;;) {
         uint8_t bytes[64];
         const int received = hw_midi_read(bytes, sizeof bytes);
+        const uint32_t begin = hw_us();
         hw_lock();
         if (hw_demo_toggle()) transport_req = song.playing ? 2u : 1u;
         m5_ticks = (uint32_t)(frames * 24000000u / FS);
@@ -118,6 +120,7 @@ static void playable_audio(void)
         fm1_alnk0_irq();
         rendering = 0;
         hw_unlock();
+        late_blocks += hw_us() - begin > HALF_FRAMES * 1000000u / FS;
 
         unsigned peak = 0;
         const int32_t *output = &abuf[m5_half * HALF_WORDS];
@@ -128,7 +131,7 @@ static void playable_audio(void)
             if (magnitude > peak) peak = magnitude;
         }
         hw_audio_write(pcm, HALF_FRAMES);
-        hw_audio_meter(peak);
+        hw_audio_meter(peak, panel_parallel_blocks, late_blocks);
         m5_half ^= 1u;
         frames += HALF_FRAMES;
     }

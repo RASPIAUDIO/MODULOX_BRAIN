@@ -6,7 +6,8 @@ import sys
 
 
 REVISION = "d187f2fb33564db862219f3c155e629bd8ffd5f2"
-root, dest = map(Path, sys.argv[1:])
+root, dest = map(Path, sys.argv[1:3])
+experiment = sys.argv[3] if len(sys.argv) > 3 else ""
 head = subprocess.check_output(["git", "-C", str(root), "rev-parse", "HEAD"], text=True).strip()
 if head != REVISION:
     raise SystemExit(f"Use Felucca research revision {REVISION}")
@@ -31,6 +32,10 @@ prelude = (
     prelude[:start] + '#ifdef FELUCCA_WEB_PANEL\n#include "panel_input.inc"\n#else\n'
     + prelude[start:stop] + "#endif\n" + prelude[stop:]
 )
+if experiment:
+    from prepare_audio import instrument_audio
+
+    port, prelude = instrument_audio(root, dest.parent, port, prelude, experiment)
 dest.write_text(
     license_header + port + prelude
     + '#ifdef FELUCCA_WEB_PANEL\n#include "play.inc"\n#else\n#include "trial.inc"\n#endif\n',

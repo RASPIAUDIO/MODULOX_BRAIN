@@ -695,6 +695,8 @@ l'écoute sur le matériel ; elle n'est pas publiée sur GitHub.
 
 Dans **Felucca sur Modulox**, connecte le Brain 32/16 par USB avec Chrome ou Edge, puis choisis **Installer Felucca**. Au redémarrage, ouvre le nouveau port avec **Connecter Felucca en USB** pour confirmer l’installation. Le firmware calcule le son sur le Modulox et le configurateur affiche son écran.
 
+La version **1.7.0-felucca.4** intègre le noyau SAW/LP optimisé et le partage des voix ANALOG entre les deux cœurs du S3. Si Felucca est déjà lancé, choisis **Revenir à Brain**, reconnecte le port Brain et lance l’installation de la nouvelle version. Le configurateur affiche la version du firmware connecté. [Mesures à huit voix](../firmware/fm1-probe/mesures/felucca-saw-dual-s3.csv)
+
 La façade place le Master, Select, Presets, Algorithm et les octaves à gauche de l’écran, les quatre autres molettes et les boutons à droite, et les 27 touches sur deux rangées en bas. Tourne les molettes par glissement, à la molette de la souris ou avec les touches fléchées. Les touches A, W, S, E, D, F, T, G, Y, H, U, J et K jouent une octave. **Maintien** bascule une note à chaque appui. Dans **Assignations MIDI**, tu peux utiliser un contrôleur branché à l’ordinateur et apprendre une note ou un CC par commande.
 
 Dans **Sorties audio**, règle séparément le volume du jack et le niveau du haut-parleur. Avec Felucca `1.7.0-felucca.3`, le jack démarre à 65 %, soit 11 dB de gain de plus que l’ancienne valeur de 50 %. Le haut-parleur démarre coupé. Son niveau proposé est de −24 dB quand tu l’actives depuis la page.

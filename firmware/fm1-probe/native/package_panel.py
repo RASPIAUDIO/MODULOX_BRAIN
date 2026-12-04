@@ -11,7 +11,7 @@ parser.add_argument("image", type=Path)
 parser.add_argument("editor_dist", type=Path)
 args = parser.parse_args()
 image = args.image.read_bytes()
-version = "1.7.0-felucca.3"
+version = "1.7.0-felucca.4"
 if (
     not 288 <= len(image) <= 0x180000
     or image[0] != 0xE9
@@ -38,4 +38,4 @@ manifest = {
 output = args.editor_dist / "firmware" / manifest["hardwareProfile"]
 output.mkdir(parents=True, exist_ok=True)
 (output / filename).write_bytes(image)
-(output / "felucca.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+(output / "felucca.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8", newline="\n")
