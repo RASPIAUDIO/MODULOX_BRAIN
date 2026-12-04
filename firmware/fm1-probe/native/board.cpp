@@ -28,7 +28,9 @@
 
 namespace {
 constexpr uint32_t side = 240;
-#ifdef FELUCCA_POLYPHONY_BENCH
+#if defined(FELUCCA_AUDIO_PROFILE)
+constexpr unsigned run_seconds = 45;
+#elif defined(FELUCCA_POLYPHONY_BENCH)
 constexpr unsigned run_seconds = 243;
 #else
 constexpr unsigned run_seconds = 34;
@@ -223,13 +225,13 @@ extern "C" int hw_start_audio(void (*entry)())
 }
 
 #ifdef FELUCCA_DUAL_VOICES
-extern "C" void hw_dispatch_voices(void (*job)(void))
+extern "C" void hw_dispatch_audio(void (*job)(void))
 {
     voice_job.store(job, std::memory_order_release);
     xTaskNotifyGive(voice_task);
 }
 
-extern "C" void hw_join_voices()
+extern "C" void hw_join_audio()
 {
     xSemaphoreTake(voice_finished, portMAX_DELAY);
 }

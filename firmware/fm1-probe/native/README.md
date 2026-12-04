@@ -114,6 +114,25 @@ Le CSV distingue le temps écoulé jusqu’au rendu complet d’un bloc et le te
 
 Chaque variante tient huit voix, sans retard de bloc, rupture I2S, voix coupée ni écrêtage PCM. Les cinq images produisent les mêmes empreintes PCM pour les huit phases, y compris SOFT PAD. Avec `dual_early`, le cœur 0 traite quatre voix pour chacun des 27 564 sous-blocs analysés sur les deux accords SAW LEAD. Le chronométrage du bloc complet inclut l’attente entre cœurs. Il s’agit du budget temps réel, dont l’échéance est à 2 902 µs. Les 17 % publiés sur le FM‑1 restent une référence externe sur un autre build. L’essai a utilisé des images OTA temporaires et le binaire du configurateur a été rétabli.
 
+### Répartition des effets entre les deux cœurs
+
+Les options du banc `fx_split`, `fx_pipe` et `fx_pipe_delay` reprennent le partage 4 + 4 de `dual_early`. Elles conservent les entrées, les états, les coefficients et les arrondis des effets, puis additionnent les sorties avant le mixage stéréo. Les transitions de réverbération et les modèles autres que HALL suivent le traitement série habituel.
+
+- `fx_split` envoie HALL au cœur 0 avec un second réveil après les voix. Le cœur audio calcule le chorus et le delay en parallèle.
+- `fx_pipe` confie HALL au même travailleur, qui reste disponible après ses quatre voix. Un autre partage de voix éventuel libère le travailleur avant de lui envoyer la prochaine tâche.
+- `fx_pipe_delay` réutilise également le travailleur, qui calcule le chorus et le delay. Le cœur audio garde HALL. Les deux sorties sont réunies lorsque les calculs sont terminés.
+
+`Felucca effects` relève les sous-blocs d’effets distribués, les cycles passés à calculer sur le cœur 0 et son attente entre les voix et les effets. Ces mesures renseignent le temps de rendu et l’utilisation du second cœur. Les options s’appliquent aux images du banc.
+
+| Variante sur SAW LEAD à huit voix | Temps de rendu / budget audio | Dont bus d’effets | Pire bloc |
+|---|---:|---:|---:|
+| `dual_early`, effets en série | 25,67 % | 6,55 % | 922 µs |
+| `fx_split`, HALL avec un second réveil | 26,42 % | 7,26 % | 937 µs |
+| `fx_pipe`, HALL sur le travailleur déjà réveillé | 24,00 % | 6,14 % | 907 µs |
+| `fx_pipe_delay`, chorus et delay sur le travailleur déjà réveillé | 22,74 % | 4,89 % | 853 µs |
+
+La meilleure variante distribue 27 564 sous-blocs d’effets sur les deux accords SAW LEAD. Le cœur 0 consacre 2,13 % de son temps au chorus et au delay, et 2,72 % à attendre les entrées d’effets après les voix. Le gain de 2,93 points correspond au temps écoulé jusqu’à la fin du bloc. Les quatre variantes donnent les mêmes empreintes PCM sur les huit phases, dont SOFT PAD. Les huit voix ont été maintenues sans retard de rendu, erreur d’écriture, rupture I2S, voix coupée ni écrêtage. [Mesures du partage des effets](../mesures/felucca-effets-dual-s3.csv)
+
 ## Résultats sur le Modulox 32/16
 
 Felucca 1.8.3 a joué en stéréo pendant 30 s sur le Brain à 240 MHz. Le pilote a terminé 452 transferts de l’image 240 × 240 vers la dalle. Le haut-parleur a été mesuré au micro UMIK‑1. Le niveau RMS sur la phase polyphonique était de −32,4 dBFS au micro, contre −102,0 dBFS pendant l’attente silencieuse. Le logiciel a retrouvé le build Brain `828f50a9ed5d9fdb1da6a814189c37c659906ac69a0f4da3a177fbdd7a719a25` dans `ota_0` après l’essai. L’image mesure 912 864 octets. Le minimum de RAM interne libre était d’environ 104 Kio et celui de PSRAM libre de 14,67 Mio. [Mesures natives par phase](../mesures/felucca-native-s3.csv)

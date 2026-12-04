@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-only */
 /* ANALOG only: its renderer reads the track and mutates just its own voice.
- * Prepare the modulation/envelopes serially and leave all buses on the audio core. */
+ * Prepare the modulation and envelopes serially before sharing the voice work. */
 static struct {
     struct {
         voice_t *voice;
@@ -35,6 +35,9 @@ static void render_worker_voices(void)
 #ifdef FELUCCA_AUDIO_PROFILE
     voice_batch.worker_cycles = profile_cycles() - begin;
 #endif
+#ifdef FELUCCA_FX_PIPE
+    wait_for_effects_job();
+#endif
 }
 
 static void dispatch_voice_range(uint32_t first, uint32_t end, uint32_t frames)
@@ -42,7 +45,10 @@ static void dispatch_voice_range(uint32_t first, uint32_t end, uint32_t frames)
     voice_batch.worker_first = first;
     voice_batch.worker_end = end;
     memset(voice_batch.worker_out, 0, frames * sizeof(int32_t));
-    hw_dispatch_voices(render_worker_voices);
+#ifdef FELUCCA_FX_PIPE
+    cancel_effects_handoff();
+#endif
+    hw_dispatch_audio(render_worker_voices);
 }
 
 #ifdef FELUCCA_EARLY_VOICES
@@ -84,7 +90,11 @@ static void render_analog_batch(track_t *track, const engine_t *engine, int32_t 
     profile_engine += profile_cycles() - begin;
 #endif
     if (!voice_batch.worker_end) return;
-    hw_join_voices();
+#ifdef FELUCCA_FX_PIPE
+    wait_for_worker_voices();
+#else
+    hw_join_audio();
+#endif
 
     /* Each voice contributes at most Q15 scale; eight voices cannot overflow int32_t. */
     for (uint32_t i = 0; i < frames; ++i) out[i] += voice_batch.worker_out[i];

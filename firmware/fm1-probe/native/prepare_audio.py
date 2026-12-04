@@ -7,6 +7,19 @@ def substitute(source, old, new):
     return source.replace(old, new)
 
 
+def split_effects(fx):
+    start = fx.index("static void fx_buses(")
+    reverb = fx.index("    uint32_t t_reverb = profile_cycles();", start)
+    end = fx.index("/* after the buses:", reverb)
+    chorus_delay = fx[start:reverb]
+    chorus_delay = substitute(chorus_delay, "fx_buses(", "fx_chorus_delay(")
+    chorus_delay = substitute(chorus_delay, "const int32_t *rev_in, int32_t *wet,", "int32_t *wet,")
+    chorus_delay = substitute(chorus_delay, "* 6, rt;", "* 6;")
+    return (fx[:start] + chorus_delay + "}\n\n"
+            + "static void fx_reverb(const int32_t *rev_in, int32_t *wet, uint32_t n)\n{\n    int32_t rt;\n"
+            + fx[reverb:end] + '#include "dual_effects.inc"\n\n' + fx[end:])
+
+
 def instrument_audio(root, directory, port, prelude, experiment):
     def read(name):
         return (root / name).read_text(encoding="utf-8")
@@ -19,7 +32,8 @@ def instrument_audio(root, directory, port, prelude, experiment):
     fx = read("firmware/src/fx.c")
     render = "e->render(t, v, T_SPREAD(t) > v->side ? SPREAD_BUF(t) : out, n, &m);"
     profiling = experiment != "panel"
-    early = experiment in ("dual_early", "panel")
+    split_fx = experiment in ("fx_split", "fx_pipe", "fx_pipe_delay")
+    early = experiment in ("dual_early", "panel") or split_fx
     render_body = render
     if profiling:
         render_body = ("uint32_t t_engine = profile_cycles();\n        " + render
@@ -46,6 +60,10 @@ def instrument_audio(root, directory, port, prelude, experiment):
         fx = substitute(fx, "        rev_room(rev_in, wet, n);\n}",
                         "        rev_room(rev_in, wet, n);\n    profile_reverb += profile_cycles() - t_reverb;\n}")
         port += f'#define AUDIO_EXPERIMENT "{experiment}"\n#include "audio_profile.inc"\n'
+    if split_fx:
+        fx = split_effects(fx)
+    if experiment in ("fx_pipe", "fx_pipe_delay"):
+        port += '#include "fx_handoff.inc"\n'
 
     if experiment in ("iram", "saw", "kernel", "dual", "dual_ref") or early:
         engines = read("firmware/src/engines.c").replace('"../engines/', '"firmware/engines/')

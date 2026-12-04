@@ -30,8 +30,8 @@ void hw_finish(int result);
 void felucca_start(uint8_t *flash_image);
 
 #ifdef FELUCCA_DUAL_VOICES
-void hw_dispatch_voices(void (*job)(void));
-void hw_join_voices(void);
+void hw_dispatch_audio(void (*job)(void));
+void hw_join_audio(void);
 #endif
 
 #ifdef FELUCCA_WEB_PANEL

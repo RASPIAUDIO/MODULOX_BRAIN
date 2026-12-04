@@ -63,6 +63,9 @@ struct measurements {
 #ifdef FELUCCA_DUAL_VOICES
     uint32_t worker_cycles, worker_voices, dispatches;
 #endif
+#ifdef FELUCCA_FX_SPLIT
+    uint32_t fx_worker_cycles, fx_wait_cycles, fx_dispatches;
+#endif
 };
 
 static struct measurements reports[sizeof phases / sizeof phases[0]];
@@ -159,6 +162,9 @@ static void audio_worker(void)
 #ifdef FELUCCA_DUAL_VOICES
         profile_worker = profile_worker_voices = profile_dispatches = 0;
 #endif
+#ifdef FELUCCA_FX_SPLIT
+        profile_fx_worker = profile_fx_wait = profile_fx_dispatches = 0;
+#endif
         rendering = 1;
         fm1_alnk0_irq();
         rendering = 0;
@@ -186,6 +192,11 @@ static void audio_worker(void)
             stats.worker_cycles += profile_worker;
             stats.worker_voices += profile_worker_voices;
             stats.dispatches += profile_dispatches;
+#endif
+#ifdef FELUCCA_FX_SPLIT
+            stats.fx_worker_cycles += profile_fx_worker;
+            stats.fx_wait_cycles += profile_fx_wait;
+            stats.fx_dispatches += profile_fx_dispatches;
 #endif
         }
         stats.meter_q8 = song.cpu_q8;
@@ -313,6 +324,12 @@ void felucca_start(uint8_t *flash_image)
                    (unsigned long)m->dispatches);
             if (requested == 8 && (m->dispatches != m->steady_frames / CTL || m->worker_voices != m->dispatches * 4u))
                 result = 1;
+#endif
+#ifdef FELUCCA_FX_SPLIT
+            printf("Felucca effects phase=%s worker_cycles=%lu wait_cycles=%lu dispatches=%lu\n",
+                   phases[logged].name, (unsigned long)m->fx_worker_cycles, (unsigned long)m->fx_wait_cycles,
+                   (unsigned long)m->fx_dispatches);
+            if (requested == 8 && m->fx_dispatches != m->steady_frames / CTL) result = 1;
 #endif
             if (m->errors || (logged && m->underruns) || (requested &&
                 (m->held_min != requested || !m->peak_l || !m->peak_r || m->late || m->shed || m->clips)))
