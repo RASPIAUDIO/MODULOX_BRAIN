@@ -1,5 +1,5 @@
 import { tr } from "./i18n.mjs";
-import { fetchScreenBands, sendScreenKey } from "./protocol.mjs?v=21";
+import { fetchScreenBands, sendScreenKey } from "./protocol.mjs?v=26";
 
 const headerBytes = 6;
 const lastBand = 255;
@@ -13,7 +13,7 @@ function writeColor(pixels, offset, color) {
   pixels[offset + 3] = 255;
 }
 
-function geometry(capability) {
+export function geometry(capability) {
   const { width, height, bandHeight } = capability ?? {};
   if (![width, height, bandHeight].every(Number.isInteger) || width < 1 || width > 320 || height < 1 ||
       height > 320 || bandHeight < 1 || bandHeight > 16 || height % bandHeight || height / bandHeight >= lastBand) return;
@@ -21,7 +21,7 @@ function geometry(capability) {
   return { width, height, bands: height / bandHeight, pixelsPerBand, bytesPerBand: 1 + 2 * pixelsPerBand };
 }
 
-function applyBands(data, frame, firstBand, full, spec) {
+export function applyBands(data, frame, firstBand, full, spec) {
   const invalid = () => new Error(tr("Réponse série invalide."));
   if (data.length < headerBytes || data.length !== headerBytes + data[5] * spec.bytesPerBand) throw invalid();
   const view = new DataView(data.buffer, data.byteOffset, data.byteLength);

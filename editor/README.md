@@ -690,3 +690,96 @@ l'essai. Les exemples sont aussi dans le ZIP hors ligne. Installer le firmware
 local **1.8.0-dev** correspondant au modèle matériel. Un ancien firmware permet
 l'édition mais l'envoi de ces modules est bloqué. Cette version attend encore
 l'écoute sur le matériel ; elle n'est pas publiée sur GitHub.
+
+## Séquenceurs (1.9.0-dev, validation locale)
+
+Les trois nouveaux modules se trouvent dans **Modules → MIDI & Clock**.
+Ils fonctionnent de manière autonome après le chargement du patch sur le Modulox.
+**Tous démarrent à l'arrêt** au démarrage et à chaque changement de patch.
+Le firmware local 1.9.0-dev est requis ; l'envoi est bloqué sur une ancienne version.
+
+### MIDI File
+
+Ajouter MIDI File, puis sélectionner le `.mid` / `.midi` dans son inspecteur.
+Relier ses sorties MIDI **Pitch, Velocity et Trigger** aux entrées du premier Osc,
+FM4 ou Sub. Le son suit par exemple **Osc → ADSR → Pan → Sortie**.
+Run lance/arrête, Tempo règle 30–300 BPM, Loop choisit lecture unique ou boucle.
+Sur le Modulox, sélectionner Run puis appuyer au centre pour lancer/arrêter ;
+gauche/droite choisissent les réglages et l'encodeur change leur valeur.
+
+L'import accepte les fichiers SMF 0 et 1 avec division PPQN et fusionne leurs pistes.
+Le tempo initial à tick 0 est proposé, puis le module impose un tempo fixe :
+les changements de tempo du fichier ne sont pas suivis. Le sustain CC64 est
+converti en durées de notes ; les autres CC et programmes ne changent pas le patch.
+SMPTE et format 2 sont refusés. La conversion est limitée à 64 Kio (environ
+4 000 notes, suivant le sustain), 3 600 temps et 24 événements par groupe de
+4 ticks à 960 ticks/temps. Les fichiers dépassant ces limites sont refusés avant
+l'envoi. La polyphonie du synthé reste celle des Settings (jusqu'à 8 voix).
+Le fichier converti est stocké séparément du petit JSON du patch et des WAV.
+
+### Step Seq
+
+Quatre lecteurs de samples **indépendants** sont intégrés au module ; ils
+ne consomment pas les trois modules Sampler habituels ni les voix du synthé.
+Dans l'inspecteur, choisir un sample par ligne et activer les petits rectangles.
+Importer d'abord les WAV dans Samples si nécessaire. Relier
+**Step Seq → Pan → Sortie**, ou passer par Stereo avant un effet stéréo.
+Les onglets A/B/C/D choisissent le pattern à éditer ; Chain propose 1, 2 ou 4
+patterns : pattern sélectionné seul, A→B, ou A→B→C→D, en boucle.
+
+Sur le Modulox, sélectionner Step Seq dans le menu des modules :
+
+- **Grille** : encodeur = ligne S1–S4 ; gauche/droite = pas 1–8 ; centre = activer/désactiver.
+- **Appui sur l'encodeur** : passer à l'écran suivant (grille → chaîne → transport).
+- **Chaîne** : gauche/droite choisissent Pattern ou Chain ; l'encodeur change la valeur.
+- **Transport** : centre lance/arrête ; gauche/droite choisissent Run, Tempo, Division,
+  Level ou le niveau de chaque ligne ; l'encodeur règle la valeur.
+- **Menu** : revenir à la liste des modules.
+
+Settings → Save patch conserve la grille, les quatre patterns et les réglages.
+Les lecteurs utilisent le sample entier en one-shot. Level règle le mix général,
+1 Level…4 Level les niveaux des lignes. Une même ressource WAV peut servir à
+plusieurs lignes sans être chargée plusieurs fois en mémoire.
+
+### Euclidean
+
+Ce générateur MIDI répartit régulièrement Pulses frappes sur Steps pas (1–32),
+puis applique Rotation. Si Pulses dépasse Steps, tous les pas sont actifs.
+Division fixe la longueur d'un pas ; Note, Velocity et Gate règlent le jeu.
+Run et Tempo commandent la lecture. Brancher Pitch/Velocity/Trigger au synthé,
+ou Trigger à un Sampler (la note doit correspondre à Root en mode Drum).
+Le cercle représente la répartition des frappes ; le pas courant apparaît sur
+le LCD. Centre sur Run lance/arrête ; gauche/droite et l'encodeur règlent les paramètres.
+
+Les séquenceurs ont chacun leur tempo interne, indépendant de Settings → BPM
+et de l'horloge externe. Les deux générateurs mélodiques jouent les voix du
+même moteur de synthèse ; les quatre lignes Step Seq jouent leur propre mix.
+La résolution temporelle est celle du bloc audio (32 frames, environ 0,73 ms à
+44,1 kHz), sans allocation ni accès au stockage dans la boucle audio.
+La vitesse de rafraîchissement du LCD ne cadence pas les notes.
+
+### Exemples autonomes
+
+`examples/MIDI-File-Demo.json`, `examples/Step-Seq-Demo.json` et
+`examples/Euclidean-Demo.json` sont des patches portables à ouvrir avec
+**Importer un fichier**. Ils contiennent leurs ressources : une mélodie et
+quatre sons de batterie originaux. `examples/Demo-Melody.mid` permet aussi
+d'essayer l'import MIDI directement dans un module. Ces fichiers sont inclus
+dans le paquet hors ligne ; les 40 presets d'usine restent identiques.
+
+## Felucca sur Modulox
+
+Sur cet écran, **Firmware à installer** permet de choisir **Felucca 1.8.3** ou
+**Sloop 2.8.5** à partir de Brain. Après le redémarrage, reconnecte le nouveau
+port USB pour confirmer le démarrage. Pour passer d’un firmware à l’autre,
+utilise **Revenir à Brain**, reconnecte Brain puis installe le firmware choisi.
+Les projets Sloop vivent en RAM pendant la session. Le retour à Brain, un
+redémarrage ou une coupure effacent cette session.
+
+Dans **Felucca sur Modulox**, connecte le Brain 32/16 par USB avec Chrome ou Edge, puis choisis **Installer Felucca**. Au redémarrage, ouvre le nouveau port avec **Connecter Felucca en USB** pour confirmer l’installation. Le firmware calcule le son sur le Modulox et le configurateur affiche son écran.
+
+La façade place le Master, Select, Presets, Algorithm et les octaves à gauche de l’écran, les quatre autres molettes et les boutons à droite, et les 27 touches sur deux rangées en bas. Tourne les molettes par glissement, à la molette de la souris ou avec les touches fléchées. Les touches A, W, S, E, D, F, T, G, Y, H, U, J et K jouent une octave. **Maintien** bascule une note à chaque appui. Dans **Assignations MIDI**, tu peux utiliser un contrôleur branché à l’ordinateur et apprendre une note ou un CC par commande.
+
+Dans **Sorties audio**, règle séparément le volume du jack et le niveau du haut-parleur. Avec Felucca `1.7.0-felucca.3`, le jack démarre à 65 %, soit 11 dB de gain de plus que l’ancienne valeur de 50 %. Le haut-parleur démarre coupé. Son niveau proposé est de −24 dB quand tu l’actives depuis la page.
+
+**Revenir à Brain** redémarre le firmware précédent. Sur le boîtier, maintiens les deux boutons extérieurs sous l’écran pendant deux secondes pour effectuer le même retour. Les projets Felucca de cette version restent dans la mémoire de la session. [Construction de l’image et mesures](https://github.com/RASPIAUDIO/MODULOX_BRAIN/blob/2f20f85/firmware/fm1-probe/native/README.md)

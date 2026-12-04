@@ -40,15 +40,12 @@ void mirror_stripe(int x, int y, int w, int lines)
     if (!mirror_available()) return;
     xSemaphoreTake(mirror_mutex, portMAX_DELAY);
     for (int line = 0; line < lines; ++line) {
-        const int row = y + line;
-        auto* destination = mirror + row * width + x;
-        const auto* source = pixels + line * w;
-        const size_t bytes = w * sizeof(*mirror);
-        if (std::memcmp(destination, source, bytes) == 0) continue;
-        std::memcpy(destination, source, bytes);
-        if (++revision == 0) ++revision;
-        band_revisions[row / mirror_band_height] = revision;
+        auto* destination = mirror + (y + line) * width + x;
+        std::memcpy(destination, pixels + line * w, w * sizeof(*mirror));
     }
+    if (++revision == 0) ++revision;
+    for (int band = y / mirror_band_height; band <= (y + lines - 1) / mirror_band_height; ++band)
+        band_revisions[band] = revision;
     xSemaphoreGive(mirror_mutex);
 }
 

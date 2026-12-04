@@ -2,6 +2,8 @@
 
 #include <cmath>
 
+#include "esp_attr.h"
+
 float Osc::tables_[3][Osc::table_size + 1]{};
 uint32_t Osc::note_steps_[128]{};
 float Osc::pitch_ratios_[1001]{};
@@ -47,7 +49,7 @@ void Osc::load_wave(std::span<const int16_t, wave_samples> samples)
     custom_[table_size] = custom_[0];
 }
 
-float Osc::cents_ratio(float cents)
+float IRAM_ATTR Osc::cents_ratio(float cents)
 {
     const float index = std::clamp(cents, -500.0f, 500.0f) + 500.0f;
     const auto whole = static_cast<unsigned>(index);
@@ -55,9 +57,10 @@ float Osc::cents_ratio(float cents)
         (pitch_ratios_[std::min(whole + 1, 1000u)] - pitch_ratios_[whole]);
 }
 
-Osc::Settings Osc::settings(float pitch_mod, const Modulation* level_mod, const Modulation* pwm_mod) const
+Osc::Settings IRAM_ATTR Osc::settings(float pitch_mod, const Modulation* level_mod, const Modulation* pwm_mod) const
 {
-    const float ratio = cents_ratio(parameters_[fine].get() + pitch_mod);
+    const int fine_cents = parameters_[fine].get();
+    const float ratio = pitch_mod == 0 ? pitch_ratios_[fine_cents + 500] : cents_ratio(fine_cents + pitch_mod);
     const float base_level = parameters_[level].get();
     const float base_pwm = parameters_[pwm].get();
     const int waveform = parameters_[wave].get();
@@ -77,34 +80,42 @@ Osc::Settings Osc::settings(float pitch_mod, const Modulation* level_mod, const 
 
 void Osc::Voice::note_on(uint8_t note, bool reset_phase, const Settings& settings)
 {
+    if (note_ != note) last_ratio_ = 0;
     note_ = note;
     update(settings);
     if (reset_phase) {
         phase_ = 0;
-        level_ = target_level_;
         pulse_ = target_pulse_;
         for (unsigned i = 0; i < copy_phase_.size(); ++i) copy_phase_[i] = (i + 1) * 0x9e3779b9u;
         mix_ = target_mix_;
     }
 }
 
-void Osc::Voice::update(const Settings& settings, float glide_start, float glide_end)
+void IRAM_ATTR Osc::Voice::update(const Settings& settings, float glide_start, float glide_end)
 {
     waveform_ = settings.wave;
     samples_ = settings.samples ? settings.samples : Osc::tables_[settings.wave];
-    target_level_ = settings.level;
+    level_ = settings.level;
     target_pulse_ = Osc::pulse_width(settings.pwm);
-    const float base = note_steps_[note_] * settings.ratio;
-    moving_step_ = std::min(2147483520.0f, base * glide_start);
-    const float end = std::min(2147483520.0f, base * glide_end);
-    step_increment_ = (end - moving_step_) / 32;
-    phase_step_ = static_cast<uint32_t>(moving_step_);
-    copies_ = settings.copies;
     target_mix_ = settings.mix;
-    if (copies_ > 1) {
-        inverse_copies_ = 1.0f / copies_;
+    const bool pitch_changed = settings.ratio != last_ratio_ || glide_start != last_glide_start_ ||
+                               glide_end != last_glide_end_ || glide_start != glide_end;
+    if (pitch_changed) {
+        const float base = note_steps_[note_] * settings.ratio;
+        moving_step_ = std::min(2147483520.0f, base * glide_start);
+        const float end = std::min(2147483520.0f, base * glide_end);
+        step_increment_ = (end - moving_step_) / 32;
+        phase_step_ = static_cast<uint32_t>(moving_step_);
+        last_ratio_ = settings.ratio;
+        last_glide_start_ = glide_start;
+        last_glide_end_ = glide_end;
+    }
+    if (settings.copies > 1 &&
+        (pitch_changed || settings.copies != copies_ || settings.detune_ratios != detune_ratios_)) {
+        inverse_copies_ = 1.0f / settings.copies;
         detune_ratios_ = settings.detune_ratios;
-        for (unsigned i = 0; i < copies_; ++i)
+        for (unsigned i = 0; i < settings.copies; ++i)
             copy_step_[i] = static_cast<uint32_t>(std::min(2147483520.0f, moving_step_ * detune_ratios_[i]));
     }
+    copies_ = settings.copies;
 }

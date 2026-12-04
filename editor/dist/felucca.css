@@ -1,0 +1,167 @@
+.felucca main {
+  width: min(1250px, 100%);
+  padding: clamp(14px, 3vw, 36px);
+  margin: 0 auto;
+}
+.felucca h1 { font-size: clamp(2.4rem, 4.7vw, 3.5rem); letter-spacing: -.06em; line-height: 1; }
+.felucca-header, .felucca-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+.felucca-header { justify-content: space-between; }
+.felucca a { color: var(--accent); text-underline-offset: .26em; }
+.felucca-model { margin-top: 8px; color: var(--muted); font: .85rem var(--mono); }
+.felucca-intro { display: grid; grid-template-columns: minmax(0, 1fr) minmax(295px, 1fr); align-items: end; gap: 16px; margin: 17px 0; }
+.felucca-connection { display: grid; gap: 8px; justify-self: end; }
+.felucca-firmware { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+#felucca-status { color: var(--muted); overflow-wrap: anywhere; }
+#felucca-error { color: #ffadb4; }
+#felucca-progress { width: min(100%, 420px); accent-color: var(--accent); }
+.felucca-panel {
+  min-inline-size: 0;
+  margin: 0;
+  padding: clamp(9px, 1.5vw, 18px);
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.felucca-panel legend { padding-inline: 8px; font-weight: 650; }
+.felucca-console {
+  --frame-ink: #e7e2ee;
+  --frame-dark: #211f29;
+  --frame-mid: #3b3745;
+  display: grid;
+  grid-template-columns: minmax(136px, 1fr) minmax(0, 1.87fr) minmax(202px, 1fr);
+  grid-template-areas: "left lcd right" "keys keys keys";
+  align-items: start;
+  gap: clamp(9px, 1.5vw, 18px);
+  padding: clamp(9px, 1.8vw, 22px);
+  border-radius: 12px;
+  background: var(--frame-mid);
+  color: var(--frame-ink);
+}
+.felucca-left { grid-area: left; }
+.felucca-right { grid-area: right; }
+.felucca-left, .felucca-right { display: grid; gap: clamp(12px, 2.8vw, 36px); padding-top: clamp(4px, 2vw, 22px); }
+.felucca-lcd {
+  grid-area: lcd;
+  display: grid;
+  place-items: center;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  aspect-ratio: 1;
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  border: clamp(5px, 1vw, 12px) solid #15121b;
+  border-radius: 12px;
+  background: #101015;
+}
+.felucca-lcd canvas { display: block; width: 116.6667%; max-width: none; grid-area: 1 / 1; justify-self: center; image-rendering: pixelated; }
+.felucca-lcd canvas[width="240"] { width: 100%; }
+.felucca-dials { display: grid; gap: 14px 5px; }
+.felucca-left .felucca-dials, .felucca-octave { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.felucca-right .felucca-dials { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.felucca-dial-control { display: grid; justify-items: center; gap: 6px; min-width: 0; }
+.felucca-dial-control span {
+  font: clamp(.62rem, 1.2vw, .82rem) var(--mono);
+  text-align: center;
+  line-height: 1.2;
+}
+.felucca-panel button.felucca-dial {
+  --turn: 0deg;
+  width: min(76%, 67px);
+  min-height: 0;
+  aspect-ratio: 1;
+  padding: 0;
+  border: clamp(3px, .57vw, 7px) solid #2e2a35;
+  border-radius: 50%;
+  background: #595266;
+  box-shadow: inset 0 2px 3px #ffffff38, inset 0 -7px 10px #241e3180, 0 3px 0 #25212c;
+  touch-action: none;
+  user-select: none;
+  cursor: ns-resize;
+  position: relative;
+}
+.felucca-right button.felucca-dial { width: min(87%, 58px); }
+button.felucca-dial::after {
+  content: "";
+  position: absolute;
+  inset: 8% 0;
+  rotate: var(--turn);
+  background: var(--accent);
+  width: clamp(2px, .33vw, 4px);
+  height: 32%;
+  margin-inline: auto;
+  border-radius: 4px;
+  transform-origin: center 131.25%;
+  pointer-events: none;
+}
+.felucca-panel button.felucca-dial:enabled:hover { background: #70647e; }
+.felucca-panel button.felucca-dial:active { background: #7b6e8b; }
+.felucca-octave, .felucca-buttons, .felucca-keys {
+  display: grid;
+  background: var(--frame-dark);
+  padding: clamp(4px, .65vw, 9px);
+  gap: clamp(3px, .48vw, 6px);
+  border-radius: 9px;
+}
+.felucca-buttons { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.felucca-panel :is(.felucca-octave, .felucca-buttons) button {
+  min-height: clamp(33px, 4.1vw, 49px);
+  min-width: 0;
+  padding: 2px 0;
+  font: clamp(.6rem, 1.1vw, .81rem) var(--mono);
+  color: var(--frame-ink);
+  background: #4a4355;
+  border-color: #5a5066;
+  box-shadow: 0 2px 0 #121016;
+}
+.felucca-panel .felucca-octave button { background: #615067; }
+.felucca-panel :is(.felucca-octave, .felucca-buttons) button:enabled:hover { background: #6a5a77; }
+.felucca-keys {
+  grid-area: keys;
+  grid-template-columns: repeat(32, minmax(0, 1fr));
+  grid-template-rows: repeat(2, clamp(42px, 5.3vw, 65px));
+}
+.felucca-panel .felucca-keys button {
+  width: min(91%, 47px);
+  justify-self: center;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  font: clamp(.56rem, .95vw, .73rem) var(--mono);
+  border-radius: 999px;
+  color: #221e2a;
+  background: #d3bb94;
+  border-color: #ead4ac;
+  box-shadow: 0 3px 0 #141119;
+}
+.felucca-panel .felucca-keys button.sharp { color: #f0e9f7; background: #6d5f7e; border-color: #8c789c; }
+.felucca-panel .felucca-keys button:enabled:not(.active):hover { filter: brightness(1.16); }
+.felucca-panel :is(.felucca-keys, .felucca-buttons, .felucca-octave) button.active,
+.felucca-panel button[aria-pressed=true] { color: #1b1525; background: var(--accent); border-color: var(--accent); }
+.felucca-panel :is(.felucca-keys, .felucca-buttons, .felucca-octave) button { touch-action: none; user-select: none; }
+.felucca-console button:disabled { opacity: .68; }
+.felucca-performance { margin-top: 11px; }
+.felucca-performance span { color: var(--muted); font-size: .79rem; }
+.felucca-settings { margin-top: 16px; }
+.felucca-settings summary { cursor: pointer; }
+.felucca-settings .felucca-actions { margin-top: 8px; }
+.felucca-settings output { color: var(--muted); }
+#felucca-assignment { display: block; margin-top: 8px; }
+@media (max-width: 760px) {
+  .felucca-console { grid-template-columns: 2fr 3fr; grid-template-areas: "lcd lcd" "left right" "keys keys"; }
+  .felucca-lcd { max-width: 390px; width: 100%; justify-self: center; }
+  .felucca-left, .felucca-right { padding-top: 0; }
+}
+@media (min-width: 761px) and (max-height: 830px) {
+  .felucca main { padding-block-start: 14px; }
+  .felucca-console { grid-template-columns: minmax(136px, 1fr) minmax(0, 350px) minmax(202px, 1fr); }
+  .felucca-keys { grid-template-rows: repeat(2, 55px); }
+}
+@media (max-width: 460px) {
+  .felucca-intro { grid-template-columns: 1fr; }
+  .felucca-connection { justify-self: start; }
+  .felucca-console { grid-template-columns: 1fr; grid-template-areas: "lcd" "left" "right" "keys"; }
+  .felucca-left .felucca-dials { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .felucca-left, .felucca-right { gap: 9px; }
+  .felucca-panel .felucca-keys button { width: 100%; font-size: .51rem; }
+  .felucca-keys { gap: 2px; grid-template-columns: repeat(32, minmax(12px, 1fr)); overflow-x: auto; }
+}

@@ -1,5 +1,5 @@
 import { tr } from "./i18n.mjs";
-import { chooseEmulatorBinary, emulatorBoards, emulatorVersions, loadEmulatorFlash } from "./modulox-emulator-image.mjs?v=2";
+import { chooseEmulatorBinary, emulatorBoards, emulatorVersions, loadEmulatorFlash } from "./modulox-emulator-image.mjs?v=3";
 import { flashStorage } from "./modulox-emulator-storage.mjs";
 
 const asset = path => new URL(`./modulox-emulator${path}`, import.meta.url);

@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Modulox · Felucca et Sloop</title>
+  <link rel="stylesheet" href="./style.css?v=seq1-30">
+  <link rel="stylesheet" href="./felucca.css?v=3">
+  <script type="module" src="./felucca.mjs?v=4"></script>
+</head>
+<body class="felucca">
+  <main>
+    <header class="felucca-header">
+      <a href="./">Configurateur Modulox</a>
+      <details id="language-picker" hidden>
+        <summary aria-label="Langue"></summary>
+        <div class="language-menu" role="group" aria-label="Langue"></div>
+      </details>
+    </header>
+    <div class="felucca-intro">
+      <div>
+        <h1>Felucca et Sloop</h1>
+        <p class="felucca-model">Modulox Brain 32/16</p>
+      </div>
+      <section class="felucca-connection" aria-label="Firmware">
+        <label class="felucca-firmware" for="felucca-firmware">
+          Firmware à installer
+          <select id="felucca-firmware">
+            <option value="felucca">Felucca 1.8.3</option>
+            <option value="sloop">Sloop 2.8.5</option>
+          </select>
+        </label>
+        <div class="felucca-actions">
+          <button id="felucca-connect" class="primary" type="button">Connecter en USB</button>
+          <button id="felucca-install" type="button" disabled>Installer Felucca</button>
+          <button id="felucca-return" type="button" hidden>Revenir à Brain</button>
+        </div>
+        <p id="felucca-status" role="status">Connecte le Modulox en USB.</p>
+        <p id="felucca-session-note" class="felucca-model" hidden>Les projets Sloop restent en mémoire jusqu’au redémarrage.</p>
+        <progress id="felucca-progress" max="1" value="0" aria-label="Transfert du firmware" hidden></progress>
+        <p id="felucca-error" role="alert" hidden></p>
+      </section>
+    </div>
+    <fieldset id="felucca-panel" class="felucca-panel" disabled>
+      <legend>Commandes FM‑1</legend>
+      <div class="felucca-console">
+        <div class="felucca-left">
+          <div id="felucca-left-dials" class="felucca-dials" aria-label="Encodeurs"></div>
+          <div id="felucca-octave" class="felucca-octave" aria-label="Octaves"></div>
+        </div>
+        <figure class="felucca-lcd">
+          <canvas id="felucca-lcd" width="280" height="240" aria-label="Écran du Modulox"></canvas>
+        </figure>
+        <div class="felucca-right">
+          <div id="felucca-right-dials" class="felucca-dials" aria-label="Encodeurs"></div>
+          <div id="felucca-buttons" class="felucca-buttons" aria-label="Boutons du firmware"></div>
+        </div>
+        <div id="felucca-keys" class="felucca-keys" aria-label="Clavier MIDI"></div>
+      </div>
+      <div class="felucca-performance felucca-actions">
+        <button id="felucca-hold" type="button" aria-pressed="false">Maintien</button>
+        <button id="felucca-release" type="button">Relâcher les touches</button>
+        <span>Glisse ou fais défiler une molette.</span>
+      </div>
+      <details class="felucca-settings">
+        <summary>Assignations MIDI</summary>
+        <div class="felucca-actions">
+          <button id="felucca-midi" type="button">Activer le MIDI</button>
+          <label>Entrée MIDI <select id="felucca-midi-input" disabled></select></label>
+          <label>Commande <select id="felucca-target"></select></label>
+          <button id="felucca-learn" type="button" aria-pressed="false">Apprendre</button>
+          <button id="felucca-forget" type="button">Effacer</button>
+        </div>
+        <output id="felucca-assignment" aria-live="polite"></output>
+      </details>
+      <details class="felucca-settings">
+        <summary>Sorties audio</summary>
+        <div id="felucca-jack-controls" class="felucca-actions" hidden>
+          <label for="felucca-jack">Volume du jack</label>
+          <input id="felucca-jack" type="range" min="0" max="90" value="65">
+          <output id="felucca-jack-pct" for="felucca-jack">65 %</output>
+        </div>
+        <div class="felucca-actions">
+          <label>Haut-parleur du Modulox <select id="felucca-speaker">
+            <option value="0">Coupé</option><option value="1">Gauche</option>
+            <option value="2">Droite</option><option value="3">Stéréo</option>
+          </select></label>
+          <label>Niveau <input id="felucca-speaker-level" type="range" min="-60" max="0" value="-24"></label>
+          <output id="felucca-db">−24 dB</output>
+        </div>
+      </details>
+    </fieldset>
+  </main>
+</body>
+</html>

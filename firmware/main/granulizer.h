@@ -3,6 +3,7 @@
 #include "lfo.h"
 
 #include <array>
+#include <bit>
 #include <cmath>
 #include <cstdint>
 
@@ -48,12 +49,8 @@ public:
 
     class Voice {
     public:
-        void reset()
-        {
-            for (auto& grain : grains_) grain.remaining = 0;
-            active_ = 0;
-        }
-        bool active() const { return active_ != 0; }
+        void reset() { active_grains_ = 0; }
+        bool active() const { return active_grains_ != 0; }
         void trigger(uint32_t seed)
         {
             reset();
@@ -66,6 +63,7 @@ public:
         {
             const float length = settings.last - settings.first;
             const float scan_step = settings.speed / length;
+            const auto pcm = source.pcm_;
             for (unsigned frame = 0; frame < frames; ++frame) {
                 if (held && wait_ <= 0) {
                     spawn(settings, length);
@@ -73,28 +71,26 @@ public:
                 }
                 if (held) --wait_;
                 float sum = 0;
-                if (active_) {
-                    for (auto& grain : grains_) {
-                        if (!grain.remaining) continue;
-                        const unsigned i = std::min<unsigned>(grain.position, grain.last - 1);
-                        const unsigned next = i + 1 < grain.last ? i + 1 : grain.first;
-                        const auto pcm = source.pcm_;
-                        const float sample = pcm[i] + (pcm[next] - pcm[i]) * (grain.position - i);
-                        const unsigned phase = std::min(256u, grain.phase >> 16);
-                        const float window = grain.window == 0 ? source.hann_[phase] :
-                            grain.window == 1 ? 1 - std::abs(float(phase) / 128 - 1) : 1;
-                        sum += sample * window;
-                        grain.phase += grain.step;
-                        grain.position += grain.rate;
+                for (unsigned mask = active_grains_; mask; mask &= mask - 1) {
+                    const unsigned index = std::countr_zero(mask);
+                    auto& grain = grains_[index];
+                    const unsigned i = std::min<unsigned>(grain.position, grain.last - 1);
+                    const unsigned next = i + 1 < grain.last ? i + 1 : grain.first;
+                    const float sample = pcm[i] + (pcm[next] - pcm[i]) * (grain.position - i);
+                    const unsigned phase = std::min(256u, grain.phase >> 16);
+                    const float window = grain.window == 0 ? source.hann_[phase] :
+                        grain.window == 1 ? 1 - std::abs(float(phase) / 128 - 1) : 1;
+                    sum += sample * window;
+                    grain.phase += grain.step;
+                    grain.position += grain.rate;
+                    if (grain.position >= grain.last) {
+                        const float width = grain.last - grain.first;
+                        grain.position -= width;
                         if (grain.position >= grain.last) {
-                            const float width = grain.last - grain.first;
-                            grain.position -= width;
-                            if (grain.position >= grain.last) {
-                                grain.position = grain.first + std::fmod(grain.position - grain.first, width);
-                            }
+                            grain.position = grain.first + std::fmod(grain.position - grain.first, width);
                         }
-                        if (--grain.remaining == 0) --active_;
                     }
+                    if (--grain.remaining == 0) active_grains_ &= ~(1u << index);
                 }
                 output[frame] = sum * settings.gain;
                 scan_ += scan_step;
@@ -111,20 +107,20 @@ public:
 
         void spawn(const Settings& settings, float length)
         {
-            if (active_ == max_grains) return;
-            auto it = std::find_if(grains_.begin(), grains_.end(), [](const Grain& g) { return !g.remaining; });
+            if (active_grains_ == (1u << max_grains) - 1) return;
+            const unsigned index = std::countr_one(active_grains_);
             random_ ^= random_ << 13;
             random_ ^= random_ >> 17;
             random_ ^= random_ << 5;
             const float random = (random_ >> 8) * (2.0f / 16777216) - 1;
             const float offset = std::clamp(scan_ * length + random * settings.spray, 0.0f, length - 1);
-            *it = {settings.first + offset, settings.ratio, settings.first, settings.last,
+            grains_[index] = {settings.first + offset, settings.ratio, settings.first, settings.last,
                    settings.duration, 0, (256u << 16) / std::max(1u, settings.duration - 1), settings.window};
-            ++active_;
+            active_grains_ |= 1u << index;
         }
 
         std::array<Grain, max_grains> grains_{};
-        unsigned active_ = 0;
+        unsigned active_grains_ = 0;
         uint32_t random_ = 1;
         float scan_ = 0, wait_ = 0;
     };

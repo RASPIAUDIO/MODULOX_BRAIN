@@ -16,9 +16,12 @@
 #include "stereo_effects.h"
 #include "fm4.h"
 #include "reverb.h"
+#include "sequencers.h"
 #include "simple_effects.h"
 #include "tb303_filter.h"
 #include "live_input.h"
+
+#include <utility>
 
 class SynthVoice {
 public:
@@ -34,9 +37,8 @@ public:
     ModuleParameters filter_controls() { return filter_.controls(); }
     Filter::Response base_filter_response() const { return filter_.base_response(); }
     bool request_filter_response() { return filter_.request_response(); }
-    void cancel_filter_response() { filter_.cancel_response(); }
     bool read_filter_response(Filter::Response& response) { return filter_.read_response(response); }
-    void publish_filter_response(); // Called only for a queued display request on the audio core.
+    void publish_filter_response(); // Serves the display mailbox from the audio core.
     ModuleParameters mixer_controls() { return mixer_.controls(); }
     ModuleParameters lfo_controls(unsigned index = 0)
     {
@@ -52,12 +54,15 @@ public:
     ModuleParameters delay_controls() { return delay_.controls(); }
     ModuleParameters sampler_controls(unsigned index)
     {
-        constexpr const char* names[] = {"Sampler", "Sampler 2", "Sampler 3"};
+        constexpr const char* names[] = {"Sampler", "Sampler 2", "Sampler 3", "Sampler 4"};
         return samplers_[index].controls(names[index]);
     }
     void set_sample(unsigned index, std::span<const int16_t> samples)
     {
         if (index < samplers_.size()) samplers_[index].set_data(samples);
+        else if (index >= step_sample_offset && index < sample_slots.size()) {
+            steps_.set_sample(index - step_sample_offset, samples);
+        }
         else {
             granular_.set_sample(samples);
             granular_preview_.set_data(samples);
@@ -85,6 +90,12 @@ public:
     ModuleParameters bitcrusher_controls() { return bitcrusher_.controls(); }
     ModuleParameters compressor_controls() { return compressor_.controls(); }
     ModuleParameters tb303_controls() { return tb303_.controls(); }
+    ModuleParameters midi_file_controls() { return midi_file_.controls(); }
+    ModuleParameters step_seq_controls() { return steps_.controls(); }
+    ModuleParameters euclidean_controls() { return euclidean_.controls(); }
+    StepSequencer& steps() { return steps_; }
+    EuclideanSequencer& euclid() { return euclidean_; }
+    void set_sequence(std::span<const uint8_t> data) { midi_file_.set_data(data); }
     ModuleParameters input_controls() { return input_.controls(); }
     bool uses_audio_input() const { return plan_.has(audio_input); }
     ModuleParameters phaser_controls() { return phaser_.controls(); }
@@ -97,6 +108,7 @@ public:
     }
     ModuleParameters fm4_controls() { return fm4_.controls(); }
     void receive_clock(const ClockEvent& event);
+    bool needs_wall_time() const { return transport_.needs_wall_time(); }
     void set_time(uint64_t now) { now_ = now; }
     void midi_note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t velocity);
     void midi_note_off(uint8_t source, uint8_t channel, uint8_t note);
@@ -117,11 +129,15 @@ public:
     void note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t velocity);
     void note_off(uint8_t source, uint8_t channel, uint8_t note);
     void all_notes_off(uint8_t source, int channel = -1, bool immediate = false);
-    void render(int16_t* stereo, const int16_t* input = nullptr);
+    struct RenderCycles {
+        unsigned timing = 0, sampler = 0, oscillators = 0, mix = 0, output = 0, direct_pcm = 0;
+    };
+    void render(int16_t* stereo, const int16_t* input = nullptr, RenderCycles* cycles = nullptr);
 
 private:
     struct Voice {
         Osc::Voice oscillators[3];
+        unsigned enabled_oscillators = 0;
         Osc::Voice sub;
         Fm4::Voice fm;
         float osc_fm_amount = 0, osc_fm_step = 0, osc_fm_target = 0;
@@ -167,9 +183,12 @@ private:
     bool event_input(int slot, unsigned port, bool fallback = false) const;
     static int utility_kind(int slot) { return slot <= sample_hold2 ? 0 : slot <= random2 ? 1 : slot == gain_offset ? 2 : 3; }
     void update_oscillators(std::array<Osc::Settings, 3>& osc, const std::array<Modulation, 2>* env) const;
+    unsigned oscillators_for_channel(uint8_t channel) const;
     void gate_envelopes(Voice& voice, bool on, bool repeated = false);
     void filter_voice(Voice& voice, float* samples);
-    void render_shared(const int16_t* input);
+    bool render_sampler_output(unsigned sounding, int16_t* stereo);
+    std::pair<const float*, const float*> render_shared(const int16_t* input);
+    const float* shared_signal(int slot, bool right = false);
     bool render_stereo_node(int slot, Voice& voice, float* left, float* right,
                             const float* in_left, const float* in_right, bool shared);
     void collect_voice(float gain, bool add);
@@ -191,10 +210,12 @@ private:
     template<bool add>
     void accumulate(const float* signal, float gain);
 
+    RenderCycles* cycles_ = nullptr; // Only set during render().
     const PatchSettings& settings_;
     Osc oscillators_[3];
     std::array<Sampler, sampler_slots.size()> samplers_;
-    std::array<Sampler::Settings, sampler_slots.size()> sampler_block_{};
+    int direct_sampler_ = no_module;
+    bool render_silent_graph_ = false;
     Sampler::Voice sample_preview_;
     Granulizer granular_;
     Granulizer::Settings grain_block_{};
@@ -222,6 +243,9 @@ private:
     Chorus chorus_;
     Rotary rotary_;
     Reverb reverb_;
+    MidiFileSequencer midi_file_;
+    StepSequencer steps_;
+    EuclideanSequencer euclidean_;
     Phaser phaser_;
     Flanger flanger_;
     Decimator decimator_;
@@ -239,6 +263,7 @@ private:
     std::array<ControlModule::State, utility_slots.size()> control_states_{};
     std::array<Modulation, utility_slots.size()> control_values_{}, voice_control_values_{};
     std::array<std::array<bool, 3>, 2> clock_outputs_{};
+    bool sequence_trigger_=false, euclidean_trigger_=false;
     bool midi_trigger_ = false, arp_trigger_ = false;
     bool arp_enabled_ = false;
     uint64_t now_ = 0;

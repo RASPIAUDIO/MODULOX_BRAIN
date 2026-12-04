@@ -5,8 +5,41 @@
 #include <cmath>
 
 #include "esp_attr.h"
+#ifdef ESP_PLATFORM
+#include "esp_cpu.h"
+#endif
+
+static unsigned cycle_stamp(const void* enabled)
+{
+#ifdef ESP_PLATFORM
+    if (enabled) return esp_cpu_get_cycle_count();
+#endif
+    return 0;
+}
+
+
+// Keep both the PCM loop and its single instantiation in the audio IRAM section.
+void Sampler::Voice::render_stereo(int16_t* target, unsigned frames,
+                                   std::span<const int16_t> pcm, float scale)
+{
+    const float gain = gain_ * scale;
+    const unsigned written = read(frames, pcm, [=](unsigned i, float sample) {
+        const auto code = static_cast<int16_t>(sample * gain);
+        target[2 * i] = target[2 * i + 1] = code;
+    });
+    std::fill(target + 2 * written, target + 2 * frames, int16_t{0});
+}
 
 DRAM_ATTR const float SynthVoice::silence_[SynthVoice::block_frames + 1]{};
+
+static constexpr float output_limit = 0.75f * 32767.0f;
+
+static inline float output_limiter_gain(float magnitude)
+{
+    constexpr float headroom = 32767.0f - output_limit;
+    const float excess = magnitude - output_limit;
+    return (output_limit + headroom * (excess / (headroom + excess))) / magnitude;
+}
 
 void SynthVoice::prepare()
 {
@@ -49,6 +82,27 @@ void SynthVoice::select_plan(const AudioPlan& plan)
     plan_ = plan;
     oscillators_[0].set_fm_source(plan.has(oscillator2));
     configure_audio_plan(plan_);
+    direct_sampler_ = no_module;
+    if (plan_.samplers == 1 && !plan_.modulation && !plan_.control_count && !plan_.has(env1) && !plan_.has(env2)) {
+        const int output = plan_.output;
+        if (plan_.count == 1 && is_sampler_slot(output)) direct_sampler_ = sample_index(output);
+        if (plan_.count == 2 && output == stereo_join) {
+            const auto& inputs = plan_.inputs[stereo_join];
+            if (is_sampler_slot(inputs[0]) && (inputs[1] == no_module || inputs[1] == inputs[0]))
+                direct_sampler_ = sample_index(inputs[0]);
+        }
+    }
+    render_silent_graph_ = plan_.has(delay) || plan_.has(chorus) || plan_.has(rotary) ||
+        plan_.has(reverb) || plan_.has(phaser) || plan_.has(flanger);
+    if (plan_.has(compressor) || plan_.has(step_seq)) {
+        // Downstream processors may still generate a tail or advance state on zero input.
+        for (unsigned i = 0; i < plan_.count; ++i) {
+            const int slot = plan_.order[i];
+            if (plan_.shared[slot] && slot != compressor && slot != step_seq && slot != mono_down &&
+                slot != stereo_join && slot != stereo_mix && slot != mixer)
+                render_silent_graph_ = true;
+        }
+    }
     reset(post_voice_);
     monophonic_ = settings_.parameters[play_mode].get();
     held_notes_.reset();
@@ -78,6 +132,7 @@ void SynthVoice::select_plan(const AudioPlan& plan)
     flanger_.reset();
     compressor_.reset();
     input_.reset();
+    midi_file_.reset(); steps_.reset(); euclidean_.reset();
     output_gain_ = 1.0f;
     for (auto& voice : voices_) {
         reset(voice);
@@ -129,12 +184,21 @@ bool SynthVoice::event_input(int slot, unsigned port, bool fallback) const
     const auto link = plan_.controls[slot][port];
     if (link.source == no_module) return fallback;
     if (clock_module(link.source)) return clock_outputs_[link.source - clock1][link.output];
-    return link.source == midi ? midi_trigger_ : link.source == arp ? arp_trigger_ : false;
+    return link.source == midi ? midi_trigger_ : link.source == arp ? arp_trigger_ : link.source == midi_file ? sequence_trigger_ : link.source == euclidean ? euclidean_trigger_ : false;
 }
 
 void SynthVoice::update_timing()
 {
     update_arp_mode();
+    sequence_trigger_ = euclidean_trigger_ = false;
+    if (plan_.has(midi_file)) midi_file_.advance(block_frames,
+        [this](unsigned channel,unsigned note,unsigned velocity){sequence_trigger_=true;note_on(3,channel,note,velocity);},
+        [this](unsigned channel,unsigned note){note_off(3,channel,note);},
+        [this]{all_notes_off(3,-1,true);});
+    if (plan_.has(euclidean)) euclidean_.advance(block_frames,
+        [this](unsigned note,unsigned velocity){euclidean_trigger_=true;note_on(4,0,note,velocity);},
+        [this](unsigned note){note_off(4,0,note);},
+        [this]{all_notes_off(4,-1,true);});
     configure_transport();
     transport_.advance(block_frames, sample_rate, now_);
     for (unsigned i = 0; i < 2; ++i) {
@@ -190,11 +254,14 @@ void SynthVoice::play_sample(unsigned index)
         index == sample_slots.size() ? library_preview_ : granular_preview_;
     if (source.samples().size() < 2) return;
     preview_index_ = index;
-    sample_preview_.note_on(source, true);
+    sample_preview_.preview(source);
 }
 
 bool SynthVoice::active(const Voice& voice) const
 {
+    for (unsigned i = 0; i < plan_.samplers; ++i) {
+        if (voice.samplers[i].active()) return true;
+    }
     bool vca_release = false;
     if (plan_.has(vca)) for (unsigned i = 0; i < env_slots.size(); ++i)
         vca_release |= plan_.has(env_slots[i]) && !voice.mod_envelopes[i].idle();
@@ -205,10 +272,16 @@ bool SynthVoice::active(const Voice& voice) const
     // A CV envelope driving a VCA must finish its release even without an audio ADSR.
     if (vca_release) return true;
     if (plan_.has(granulizer) && (voice.held || voice.grains.active())) return true;
-    for (unsigned i = 0; i < plan_.samplers; ++i) {
-        if (voice.samplers[i].active()) return true;
-    }
     return false;
+}
+
+unsigned SynthVoice::oscillators_for_channel(uint8_t channel) const
+{
+    unsigned enabled = 0;
+    for (unsigned i = 0; i < plan_.oscillators; ++i) {
+        if (oscillators_[i].accepts(channel)) enabled |= 1u << i;
+    }
+    return enabled;
 }
 
 void SynthVoice::update_limits()
@@ -240,7 +313,7 @@ void SynthVoice::update_limits()
 void SynthVoice::note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t velocity)
 {
     update_limits();
-    if (midi_channel_ && channel + 1 != midi_channel_) {
+    if (source < 3 && midi_channel_ && channel + 1 != midi_channel_) {
         return;
     }
     unsigned triggered_samples = 0;
@@ -248,7 +321,8 @@ void SynthVoice::note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t 
         if (samplers_[i].accepts(note, channel)) triggered_samples |= 1u << i;
     }
     const bool grains = plan_.has(granulizer) && granular_.ready();
-    if (!plan_.oscillators && !triggered_samples && !grains && !plan_.has(noise) && !plan_.has(sub) && !plan_.has(fm4)) return;
+    const unsigned enabled_oscillators = oscillators_for_channel(channel);
+    if (!enabled_oscillators && !triggered_samples && !grains && !plan_.has(noise) && !plan_.has(sub) && !plan_.has(fm4)) return;
 
     const bool overlap = !held_notes_.empty();
     held_notes_.on({source, channel, note, velocity});
@@ -310,7 +384,11 @@ void SynthVoice::note_on(uint8_t source, uint8_t channel, uint8_t note, uint8_t 
     for (unsigned i = 0; i < plan_.samplers; ++i) {
         if (retrigger) {
             voice.samplers[i].reset();
-            if (triggered_samples & (1u << i)) voice.samplers[i].note_on(samplers_[i]);
+            if (triggered_samples & (1u << i)) {
+                const float scale = 2.0f * (plan_.explicit_midi() ? voice.velocity : 1);
+                voice.samplers[i].note_on(samplers_[i], note, note_ratios_, scale,
+                                          plan_.modulation & (1ull << global_pitch));
+            }
         }
     }
     for (unsigned i = 0; i < plan_.oscillators; ++i) {
@@ -467,9 +545,12 @@ void SynthVoice::update_oscillators(std::array<Osc::Settings, 3>& osc,
     }
 }
 
-void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
+void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input, RenderCycles* cycles)
 {
+    cycles_ = cycles;
+    const auto timing_start = cycle_stamp(cycles);
     update_timing();
+    if (cycles) cycles->timing += cycle_stamp(cycles) - timing_start;
     update_limits();
     unsigned sounding = 0;
     for (unsigned i = 0; i < voice_limit_; ++i) {
@@ -481,11 +562,26 @@ void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
     if (plan_.modulation || plan_.control_count) update_lfos();
     update_controls();
     const bool has_delay = plan_.has(delay);
-    const bool tails = has_delay || plan_.has(chorus) || plan_.has(rotary) || plan_.has(reverb) || plan_.has(compressor) || plan_.has(phaser) || plan_.has(flanger);
-    if (!sounding && !tails && !plan_.has(audio_input) && !sample_preview_.active()) {
+    const bool has_steps = plan_.has(step_seq);
+    const bool step_audio = has_steps && steps_.needs_render();
+    if (!sounding && !render_silent_graph_ && !plan_.has(audio_input) && !step_audio && !sample_preview_.active()) {
+        const bool has_compressor = plan_.has(compressor);
+        if (has_compressor) compressor_.advance_silence(block_frames);
+        if (has_compressor || has_steps) {
+            if (const auto* level = modulation(output_level))
+                output_gain_ = level->apply(1.0f, 0.0f, 1.0f, 1.0f);
+        }
         midi_trigger_ = false;
         std::fill_n(stereo, 2 * block_frames, int16_t{0});
         return;
+    }
+    if (sounding && direct_sampler_ != no_module && !sample_preview_.active()) {
+        const auto start = cycle_stamp(cycles);
+        if (render_sampler_output(sounding, stereo)) {
+            if (cycles) cycles->direct_pcm += cycle_stamp(cycles) - start;
+            midi_trigger_ = false;
+            return;
+        }
     }
 
     update_oscillators(osc_block_, nullptr);
@@ -497,7 +593,6 @@ void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
         fm_block_ = fm4_.settings(cents,modulation(fm4_depth),modulation(fm4_feedback),modulation(fm4_level));
     }
     if (plan_.has(granulizer) && !grain_envelope_modulation_) grain_block_ = grain_settings();
-    for (unsigned i = 0; i < plan_.samplers; ++i) sampler_block_[i] = samplers_[i].settings();
     if (plan_.has_envelope) {
         envelope_block_ = envelope_.settings();
     }
@@ -512,12 +607,13 @@ void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
     if (plan_.has(disto)) distortion_.begin_block(modulation(disto_mode), modulation(disto_drive), modulation(disto_mix));
 
     constexpr float gain = 32767.0f;
-    for (unsigned i = 0; i < plan_.mix_count; ++i) {
-        mix_buses_[i].left.fill(0); mix_buses_[i].right.fill(0);
-    }
     if (sounding) {
         render_voice<false>(voices_[std::countr_zero(sounding)], gain);
         sounding &= sounding - 1;
+    } else if (plan_.mix_graph) {
+        for (unsigned i = 0; i < plan_.mix_count; ++i) {
+            mix_buses_[i].left.fill(0); mix_buses_[i].right.fill(0);
+        }
     } else {
         std::fill_n(sum_, block_frames, 0.0f);
     }
@@ -526,52 +622,90 @@ void IRAM_ATTR SynthVoice::render(int16_t* stereo, const int16_t* input)
         sounding &= sounding - 1;
     }
     const auto write = [stereo](unsigned frame, float left, float right) {
-        constexpr float threshold = 0.75f * 32767.0f;
-        constexpr float headroom = 32767.0f - threshold;
         const float magnitude = std::max(std::abs(left), std::abs(right));
-        if (magnitude > threshold) {
-            const float excess = magnitude - threshold;
-            const float factor = (threshold + headroom * (excess / (headroom + excess))) / magnitude;
+        if (magnitude > output_limit) {
+            const float factor = output_limiter_gain(magnitude);
             left *= factor; right *= factor;
         }
         stereo[2 * frame] = static_cast<int16_t>(std::clamp(left, -32768.0f, 32767.0f));
         stereo[2 * frame + 1] = static_cast<int16_t>(std::clamp(right, -32768.0f, 32767.0f));
     };
-    if (plan_.mix_graph) render_shared(input);
-    else {
-        if (has_delay) delay_.process(sum_, block_frames, modulation(delay_time),
-                                      modulation(delay_feedback), modulation(delay_mix), transport_.bpm());
-        std::copy_n(sum_, block_frames, sum_right_);
+    const float* left = sum_;
+    const float* right = sum_;
+    if (plan_.mix_graph) {
+        const auto start = cycle_stamp(cycles);
+        const auto output = render_shared(input);
+        if (cycles) cycles->mix += cycle_stamp(cycles) - start;
+        left = output.first;
+        right = output.second;
+    } else if (has_delay) {
+        delay_.process(sum_, block_frames, modulation(delay_time),
+                       modulation(delay_feedback), modulation(delay_mix), transport_.bpm());
     }
     if (sample_preview_.active()) {
         const auto& source = preview_index_ < samplers_.size() ? samplers_[preview_index_] :
             preview_index_ == sample_slots.size() ? library_preview_ : granular_preview_;
-        const auto settings = source.settings();
-        sample_preview_.render(scratch_, block_frames, source.samples(),
-                               settings, settings.root_note, note_ratios_, 0);
+        sample_preview_.render(scratch_, block_frames, source.samples());
         for (unsigned frame = 0; frame < block_frames; ++frame) {
             const float sample = scratch_[frame] * (gain * 0.5f);
-            sum_[frame] += sample; sum_right_[frame] += sample;
+            const float l = left[frame], r = right[frame];
+            sum_[frame] = l + sample;
+            sum_right_[frame] = r + sample;
         }
+        left = sum_;
+        right = sum_right_;
     }
+    const auto output_start = cycle_stamp(cycles);
     if (const auto* level = modulation(output_level)) {
         const float target = level->apply(1.0f, 0.0f, 1.0f, 1.0f);
         const float increment = (target - output_gain_) / block_frames;
         for (unsigned frame = 0; frame < block_frames; ++frame) {
             output_gain_ += increment;
-            write(frame, sum_[frame] * output_gain_, sum_right_[frame] * output_gain_);
+            write(frame, left[frame] * output_gain_, right[frame] * output_gain_);
         }
         output_gain_ = target;
     } else {
         for (unsigned frame = 0; frame < block_frames; ++frame) {
-            write(frame, sum_[frame], sum_right_[frame]);
+            write(frame, left[frame], right[frame]);
         }
     }
+    if (cycles) cycles->output += cycle_stamp(cycles) - output_start;
     midi_trigger_ = false;
+}
+
+bool SynthVoice::render_sampler_output(unsigned sounding, int16_t* stereo)
+{
+    // The full voice path also supports a velocity ramp on overlapping mono notes.
+    for (unsigned mask = sounding; mask; mask &= mask - 1) {
+        const auto& voice = voices_[std::countr_zero(mask)];
+        if (voice.gain != voice.target_gain) return false;
+    }
+    const auto pcm = samplers_[direct_sampler_].samples();
+    if (std::has_single_bit(sounding)) {
+        auto& voice = voices_[std::countr_zero(sounding)];
+        // Sample gain is at most 2 and voice gain at most 0.25, below the limiter.
+        voice.samplers[direct_sampler_].render_stereo(stereo, block_frames, pcm, 32767.0f * voice.gain);
+        return true;
+    }
+    const auto render = [&]<bool add>(Voice& voice) {
+        voice.samplers[direct_sampler_].render<add>(sum_, block_frames, pcm, 32767.0f * voice.gain);
+    };
+    render.operator()<false>(voices_[std::countr_zero(sounding)]);
+    for (sounding &= sounding - 1; sounding; sounding &= sounding - 1)
+        render.operator()<true>(voices_[std::countr_zero(sounding)]);
+    for (unsigned i = 0; i < block_frames; ++i) {
+        float sample = sum_[i];
+        const float magnitude = std::abs(sample);
+        if (magnitude > output_limit) sample *= output_limiter_gain(magnitude);
+        const auto code = static_cast<int16_t>(std::clamp(sample, -32768.0f, 32767.0f));
+        stereo[2 * i] = stereo[2 * i + 1] = code;
+    }
+    return true;
 }
 
 void SynthVoice::publish_filter_response()
 {
+    if (!filter_.response_wanted()) return;
     const Voice* selected = nullptr;
     if (plan_.has_filter) {
         for (unsigned i = 0; i < voice_limit_; ++i)
@@ -637,11 +771,14 @@ void SynthVoice::render_voice(Voice& voice, float gain)
         voice.envelope.update_parameters(envelope_block_);
     }
     // Preserve amplitude across mono note/velocity changes, including glide.
-    for (auto& value : voice_gains_) {
+    if (voice.gain == voice.target_gain) voice_gains_.fill(voice.gain);
+    else for (auto& value : voice_gains_) {
         voice.gain += (voice.target_gain - voice.gain) * 0.005f;
         value = voice.gain;
     }
-    switch (plan_.path) {
+    voice.enabled_oscillators = oscillators_for_channel(voice.channel);
+    const bool all_enabled = voice.enabled_oscillators == (1u << plan_.oscillators) - 1;
+    switch (all_enabled ? plan_.path : AudioPlan::Path::graph) {
         case AudioPlan::Path::basic: render_active<false, add>(voice, gain); break;
         case AudioPlan::Path::triple: render_active<true, add>(voice, gain); break;
         case AudioPlan::Path::graph: render_graph<add>(voice, gain); break;
@@ -695,7 +832,11 @@ void SynthVoice::render_graph(Voice& voice, float gain)
         const float* first = signal(inputs[0]);
         if ((slot >= pan && slot < fm4) || slot == reverb) {
             const float* first_right = inputs[0] < 0 ? silence_ : right_signal(inputs[0]);
-            if (render_stereo_node(slot, voice, samples, right_signal(slot), first, first_right, false)) continue;
+            const auto start = cycle_stamp(cycles_);
+            if (render_stereo_node(slot, voice, samples, right_signal(slot), first, first_right, false)) {
+                if (cycles_) cycles_->mix += cycle_stamp(cycles_) - start;
+                continue;
+            }
         }
         switch (slot) {
         case decimator: case bitcrusher: case tb303:
@@ -714,37 +855,50 @@ void SynthVoice::render_graph(Voice& voice, float gain)
         }
         case sampler:
         case sampler2:
-        case sampler3: {
-            const unsigned index = slot - sampler;
-            const Modulation* input = modulation(global_pitch, &env_values_);
-            const float pitch = (input ? input->apply(0, -200, 200, 200) : 0) +
-                (voice.pitch.value() - voice.note) * 100;
-            auto settings = sampler_block_[index];
-            settings.gain *= 2.0f;
-            if (plan_.explicit_midi()) settings.gain *= voice.velocity;
-            voice.samplers[index].render(samples, block_frames, samplers_[index].samples(), settings,
-                                         voice.note, note_ratios_, pitch);
+        case sampler3:
+        case sampler4: {
+            const unsigned index = sample_index(slot);
+            if (!voice.samplers[index].active()) {
+                std::fill_n(samples, block_frames, 0.0f);
+                break;
+            }
+            if (voice.samplers[index].needs_pitch_cv()) {
+                const auto* cv = modulation(global_pitch, &env_values_);
+                voice.samplers[index].capture_pitch_cv(cv ? cv->apply(0, -200, 200, 200) : 0);
+            }
+            const auto start = cycle_stamp(cycles_);
+            voice.samplers[index].render(samples, block_frames, samplers_[index].samples());
+            if (cycles_) cycles_->sampler += cycle_stamp(cycles_) - start;
             break;
         }
         case oscillator:
         case oscillator2:
         case oscillator3: {
-            auto& osc = voice.oscillators[slot == oscillator ? 0 : slot - oscillator2 + 1];
+            const unsigned index = slot == oscillator ? 0 : slot - oscillator2 + 1;
+            if (!(voice.enabled_oscillators & (1u << index))) {
+                std::fill_n(samples, block_frames, 0.0f);
+                if (slot == oscillator2 && voice.osc_fm) std::fill_n(fm_modulator_, block_frames, 0.0f);
+                break;
+            }
+            auto& osc = voice.oscillators[index];
+            const auto start = cycle_stamp(cycles_);
             if (slot == oscillator && voice.osc_fm) {
                 for (unsigned frame = 0; frame < block_frames; ++frame)
                     samples[frame] = osc.next_pm(oscillator_fm(voice,fm_modulator_[frame]));
-            } else for (unsigned frame = 0; frame < block_frames; ++frame) {
-                samples[frame] = osc.next();
-                if (slot == oscillator2) fm_modulator_[frame] = osc.raw();
+            } else {
+                osc.render(samples, block_frames, slot == oscillator2 && voice.osc_fm ? fm_modulator_ : nullptr);
             }
+            if (cycles_) cycles_->oscillators += cycle_stamp(cycles_) - start;
             break;
         }
         case mixer: {
+            const auto start = cycle_stamp(cycles_);
             const float* second = signal(inputs[1]);
             const float* third = signal(inputs[2]);
             for (unsigned frame = 0; frame < block_frames; ++frame) {
                 samples[frame] = mixer_.sum(first[frame], second[frame], third[frame]);
             }
+            if (cycles_) cycles_->mix += cycle_stamp(cycles_) - start;
             break;
         }
         case noise: {
@@ -798,16 +952,16 @@ void SynthVoice::render_graph(Voice& voice, float gain)
             }
             break;
         case disto:
-            for (unsigned frame = 0; frame < block_frames; ++frame) {
-                samples[frame] = distortion_.process(first[frame]);
-            }
+            distortion_.process(first, samples, block_frames);
             break;
         default:
             break;
         }
     }
+    const auto mix_start = cycle_stamp(cycles_);
     if (plan_.mix_graph) collect_voice(gain, add);
     else accumulate<add>(signal(output), gain);
+    if (cycles_) cycles_->mix += cycle_stamp(cycles_) - mix_start;
 }
 
 float* SynthVoice::right_signal(int slot)
@@ -851,7 +1005,8 @@ bool SynthVoice::render_stereo_node(int slot, Voice& voice, float* left, float* 
                                   const float* input, const float* input_right, bool shared)
 {
     const auto& in = plan_.inputs[slot];
-    const auto signal = [this](int at, bool r = false) -> const float* {
+    const auto signal = [this, shared](int at, bool r = false) -> const float* {
+        if (shared) return shared_signal(at, r);
         return at < 0 ? silence_ : r ? right_signal(at) : signals_[at].data();
     };
     const auto* env = shared ? nullptr : &env_values_;
@@ -871,16 +1026,19 @@ bool SynthVoice::render_stereo_node(int slot, Voice& voice, float* left, float* 
     case mono_down:
         for (unsigned i = 0; i < block_frames; ++i) left[i] = (input[i] + input_right[i]) * 0.5f;
         break;
-    case stereo_mix:
+    case stereo_mix: {
+        const auto* second = signal(in[1]);
+        const auto* third = signal(in[2]);
+        const auto* second_right = signal(in[1], true);
+        const auto* third_right = signal(in[2], true);
         for (unsigned i = 0; i < block_frames; ++i) {
-            left[i] = stereo_mixer_.sum(input[i], signal(in[1])[i], signal(in[2])[i]);
-            right[i] = stereo_mixer_.sum(input_right[i], signal(in[1], true)[i], signal(in[2], true)[i]);
+            left[i] = stereo_mixer_.sum(input[i], second[i], third[i]);
+            right[i] = stereo_mixer_.sum(input_right[i], second_right[i], third_right[i]);
         }
         break;
+    }
     case compressor:
-        std::copy_n(input, block_frames, left);
-        std::copy_n(input_right, block_frames, right);
-        compressor_.process(left, right, block_frames, modulation(compressor_threshold));
+        compressor_.process(input, input_right, left, right, block_frames, modulation(compressor_threshold));
         break;
     case phaser: case flanger: case chorus: case rotary: case delay: case reverb:
         std::copy_n(input, block_frames, left);
@@ -905,39 +1063,48 @@ bool SynthVoice::render_stereo_node(int slot, Voice& voice, float* left, float* 
     return true;
 }
 
-void SynthVoice::render_shared(const int16_t* input_pcm)
+const float* SynthVoice::shared_signal(int slot, bool right)
 {
-    for (unsigned bus = 0; bus < plan_.mix_count; ++bus) {
-        const int slot = plan_.mix_slots[bus];
-        std::copy_n(mix_buses_[bus].left.data(), block_frames + 1, signals_[slot].data());
-        if (right_signal(slot) != signals_[slot].data())
-            std::copy_n(mix_buses_[bus].right.data(), block_frames + 1, right_signal(slot));
-    }
-    const auto signal = [this](int slot) -> const float* { return slot < 0 ? silence_ : signals_[slot].data(); };
+    if (slot < 0) return silence_;
+    const auto* left = signals_[slot].data();
+    const auto* channel = right ? right_signal(slot) : left;
+    const int bus = plan_.mix_bus[slot];
+    if (bus < 0) return channel;
+    return channel == left ? mix_buses_[bus].left.data() : mix_buses_[bus].right.data();
+}
+
+std::pair<const float*, const float*> SynthVoice::render_shared(const int16_t* input_pcm)
+{
     for (unsigned step = 0; step < plan_.count; ++step) {
         const int slot = plan_.order[step];
         if (!plan_.shared[slot]) continue;
         const auto& in = plan_.inputs[slot];
         float* output = signals_[slot].data();
-        const float* input = signal(in[0]);
-        const float* r = in[0] < 0 ? silence_ : right_signal(in[0]);
+        const float* input = shared_signal(in[0]);
+        const float* r = shared_signal(in[0], true);
         if (render_stereo_node(slot, post_voice_, output, right_signal(slot), input, r, true)) continue;
         switch (slot) {
+        case step_seq:
+            steps_.process(output, block_frames);
+            break;
         case audio_input:
             input_.render(input_pcm, output, block_frames);
             break;
         case decimator: case bitcrusher: case tb303:
             render_insert(slot, post_voice_, input, output, true);
             break;
-        case mixer:
-            for (unsigned i = 0; i < block_frames; ++i) output[i] = mixer_.sum(input[i], signal(in[1])[i], signal(in[2])[i]);
+        case mixer: {
+            const auto* second = shared_signal(in[1]);
+            const auto* third = shared_signal(in[2]);
+            for (unsigned i = 0; i < block_frames; ++i) output[i] = mixer_.sum(input[i], second[i], third[i]);
             break;
+        }
         case filter:
             std::copy_n(input, block_frames + 1, output);
             if (filter_.enabled()) { post_voice_.note = last_note_; filter_voice(post_voice_, output); }
             break;
         case disto:
-            for (unsigned i = 0; i < block_frames; ++i) output[i] = distortion_.process(input[i] / 32767) * 32767;
+            distortion_.process(input, output, block_frames, 32767.f);
             break;
         case vca: {
             const float target = vca_.gain(modulation(vca_gain), 1);
@@ -948,8 +1115,9 @@ void SynthVoice::render_shared(const int16_t* input_pcm)
         }
         case ring_mod: {
             const float mix = ring_.mix(modulation(ring_mix));
+            const auto* second = shared_signal(in[1]);
             for (unsigned i = 0; i < block_frames; ++i)
-                output[i] = input[i] + mix * (input[i] * signal(in[1])[i] / 32767 - input[i]);
+                output[i] = input[i] + mix * (input[i] * second[i] / 32767 - input[i]);
             break;
         }
         case wavefolder: {
@@ -962,47 +1130,39 @@ void SynthVoice::render_shared(const int16_t* input_pcm)
         }
     }
     const int out = plan_.output;
-    std::copy_n(signal(out), block_frames, sum_);
-    std::copy_n(out < 0 ? silence_ : right_signal(out), block_frames, sum_right_);
+    return {shared_signal(out), shared_signal(out, true)};
 }
 
 template<bool mixed, bool add>
 void SynthVoice::render_active(Voice& voice, float gain)
 {
-    const auto next_sample = [&]() {
+    const auto start = cycle_stamp(cycles_);
+    if constexpr (mixed) {
+        auto* second = signals_[oscillator2].data();
+        auto* third = signals_[oscillator3].data();
+        voice.oscillators[1].render(second, block_frames, voice.osc_fm ? fm_modulator_ : nullptr);
+        voice.oscillators[2].render(third, block_frames);
         if (voice.osc_fm) {
-            const float second = voice.oscillators[1].next();
-            const float first = voice.oscillators[0].next_pm(oscillator_fm(voice,voice.oscillators[1].raw()));
-            if constexpr (mixed) return mixer_.sum(first,second,voice.oscillators[2].next());
-            return first;
-        }
-        if constexpr (mixed) {
-            return mixer_.sum(voice.oscillators[0].next(), voice.oscillators[1].next(),
-                              voice.oscillators[2].next());
-        }
-        return voice.oscillators[0].next();
-    };
-    if (filter_.enabled()) {
-        for (unsigned frame = 0; frame < block_frames; ++frame) {
-            mono_[frame] = next_sample();
-        }
-        filter_voice(voice, mono_);
-        for (unsigned frame = 0; frame < block_frames; ++frame) {
-            const float sample = mono_[frame] * voice.envelope.next() * gain * voice_gains_[frame];
-            if constexpr (add) {
-                sum_[frame] += sample;
-            } else {
-                sum_[frame] = sample;
-            }
-        }
-        return;
-    }
-    for (unsigned frame = 0; frame < block_frames; ++frame) {
-        const float sample = next_sample() * voice.envelope.next() * gain * voice_gains_[frame];
-        if constexpr (add) {
-            sum_[frame] += sample;
+            for (unsigned i = 0; i < block_frames; ++i)
+                mono_[i] = voice.oscillators[0].next_pm(oscillator_fm(voice, fm_modulator_[i]));
         } else {
-            sum_[frame] = sample;
+            voice.oscillators[0].render(mono_, block_frames);
         }
+    } else {
+        voice.oscillators[0].render(mono_, block_frames);
+    }
+    if (cycles_) cycles_->oscillators += cycle_stamp(cycles_) - start;
+    const auto mix_start = cycle_stamp(cycles_);
+    if constexpr (mixed) {
+        const auto* second = signals_[oscillator2].data();
+        const auto* third = signals_[oscillator3].data();
+        for (unsigned i = 0; i < block_frames; ++i) mono_[i] = mixer_.sum(mono_[i], second[i], third[i]);
+        if (cycles_) cycles_->mix += cycle_stamp(cycles_) - mix_start;
+    }
+    if (filter_.enabled()) filter_voice(voice, mono_);
+    for (unsigned frame = 0; frame < block_frames; ++frame) {
+        const float sample = mono_[frame] * voice.envelope.next() * gain * voice_gains_[frame];
+        if constexpr (add) sum_[frame] += sample;
+        else sum_[frame] = sample;
     }
 }

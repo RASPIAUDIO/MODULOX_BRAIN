@@ -1,6 +1,7 @@
 #include "patch_store.h"
 #include "osc.h"
 #include "sample_store.h"
+#include "sequence_store.h"
 
 #include <cstdio>
 #include <cstring>
@@ -150,6 +151,7 @@ bool compile(const char* json, PatchStore::Modules modules, ModuleParameters set
     if (category && (!cJSON_IsString(category) || group == PatchCategory::count)) return false;
 
     patch.plan = {};
+    patch.sequence={};patch.patterns={};patch.samples={};patch.sample_names={};
     patch.waves.count = 0;
     patch.learn = {};
     if (!read_parameters(field(root.get(), "settings"), settings, patch.settings)) {
@@ -186,12 +188,12 @@ bool compile(const char* json, PatchStore::Modules modules, ModuleParameters set
         if (slot == no_module) {
             return false;
         }
-        if (slot >= pan && !plan.stereo_graph) return false;
+        if (slot >= pan && slot != sampler4 && !plan.stereo_graph) return false;
         plan.oscillators += is_string(type, "Osc");
         if (sample_slot(slot)) {
             const auto* sample = field(node, "sample");
             if (!cJSON_IsString(sample) || !valid_wave_key(sample->valuestring)) return false;
-            const auto index = slot - sampler;
+            const auto index = sample_index(slot);
             plan.samplers += slot != granulizer;
             std::strcpy(patch.samples[index].data(), sample->valuestring);
             const auto* sample_name = field(node, "sampleName");
@@ -201,6 +203,27 @@ bool compile(const char* json, PatchStore::Modules modules, ModuleParameters set
                 for (unsigned i = 0; i < label.size() - 1 && sample_name->valuestring[i]; ++i) {
                     const unsigned char c = sample_name->valuestring[i];
                     label[i] = c >= 32 && c <= 126 ? c : '?';
+                }
+            }
+        }
+        if (slot == midi_file) {
+            const auto* seq = field(node,"sequence");
+            if(!cJSON_IsString(seq)||!valid_wave_key(seq->valuestring))return false;
+            std::strcpy(patch.sequence.data(),seq->valuestring);
+        }
+        if (slot == step_seq) {
+            const auto* rows=field(node,"samples"); const auto* patterns=field(node,"patterns");
+            if(!cJSON_IsArray(rows)||cJSON_GetArraySize(rows)!=4||!cJSON_IsArray(patterns)||cJSON_GetArraySize(patterns)!=4)return false;
+            for(unsigned r=0;r<4;++r) {
+                const auto* id=cJSON_GetArrayItem(rows,r);
+                if(!cJSON_IsNull(id)&&(!cJSON_IsString(id)||!valid_wave_key(id->valuestring)))return false;
+                if(cJSON_IsString(id))std::strcpy(patch.samples[step_sample_offset+r].data(),id->valuestring);
+                const auto* pat=cJSON_GetArrayItem(patterns,r);
+                if(!cJSON_IsArray(pat)||cJSON_GetArraySize(pat)!=4)return false;
+                for(unsigned line=0;line<4;++line) {
+                    const auto* mask=cJSON_GetArrayItem(pat,line);
+                    if(!is_integer(mask)||mask->valueint<0||mask->valueint>255)return false;
+                    patch.patterns[r*4+line]=mask->valueint;
                 }
             }
         }
@@ -391,7 +414,7 @@ bool compile(const char* json, PatchStore::Modules modules, ModuleParameters set
     if (plan.has(oscillator) && patch.values[oscillator][Osc::fm] && !plan.has(oscillator2)) return false;
     if ((plan.modulation & (1ull << osc_fm)) && !plan.has(oscillator2)) return false;
     if (plan.output == no_module || (plan.oscillators == 0 && plan.samplers == 0 && !plan.has(granulizer) && !plan.has(fm4) &&
-                                   !plan.has(noise) && !plan.has(sub) && !plan.has(audio_input)) ||
+                                   !plan.has(noise) && !plan.has(sub) && !plan.has(audio_input) && !plan.has(step_seq)) ||
         !visit(plan, plan.output, ready, visiting) ||
         (ready | control_contributors) != plan.modules) {
         return false;
@@ -634,6 +657,8 @@ bool PatchStore::sample_referenced(const char* key, bool& used) const
         if (!cJSON_IsArray(modules)) return false;
         const cJSON* node = nullptr;
         cJSON_ArrayForEach(node, modules) {
+            const auto* rows=field(node,"samples"); const cJSON* row=nullptr;
+            cJSON_ArrayForEach(row,rows)if(cJSON_IsString(row)&&std::strcmp(row->valuestring,key)==0){used=true;return true;}
             const auto* sample = field(node, "sample");
             if (cJSON_IsString(sample) && std::strcmp(sample->valuestring, key) == 0) {
                 used = true; return true;
@@ -701,9 +726,10 @@ int PatchStore::save(const char* key, std::span<char> json, Modules modules)
         }
     }
     for (unsigned i = 0; i < sample_slots.size(); ++i) {
-        if (patch->plan.has(sample_slots[i]) && !samples_->size(patch->samples[i].data())) return invalid;
+        if (patch->plan.has(sample_slots[i]) && patch->samples[i][0] && !samples_->size(patch->samples[i].data())) return invalid;
     }
 
+    if(patch->plan.has(midi_file)&&!sequence_store().size(patch->sequence.data()))return invalid;
     const Lock guard(lock_);
     if (!users_) {
         return storage;
@@ -808,7 +834,7 @@ bool store_learn(cJSON* bindings, const char* id, ModuleParameters module,
 
 int PatchStore::save_live(unsigned index, uint32_t& revision, Modules modules, const MidiLearnMap& learn,
                           const decltype(PreparedPatch::samples)& samples,
-                          const decltype(PreparedPatch::sample_names)& sample_names)
+                          const decltype(PreparedPatch::sample_names)& sample_names, const std::array<uint8_t,16>& patterns)
 {
     const Lock guard(lock_);
     if (!users_ || index >= count_) {
@@ -842,8 +868,16 @@ int PatchStore::save_live(unsigned index, uint32_t& revision, Modules modules, c
             return storage;
         }
         used |= module_bit(slot);
+        if(slot==step_seq) {
+            cJSON_DeleteItemFromObjectCaseSensitive(node,"patterns");
+            auto* pats=cJSON_AddArrayToObject(node,"patterns"); if(!pats)return storage;
+            for(unsigned p=0;p<4;++p) {
+                auto* rows=cJSON_CreateArray(); if(!cJSON_AddItemToArray(pats,rows))return storage;
+                for(unsigned r=0;r<4;++r)if(!cJSON_AddItemToArray(rows,cJSON_CreateNumber(patterns[p*4+r])))return storage;
+            }
+        }
         if (sample_slot(slot)) {
-            const auto at = slot - sampler;
+            const auto at = sample_index(slot);
             cJSON_DeleteItemFromObjectCaseSensitive(node, "sample");
             cJSON_DeleteItemFromObjectCaseSensitive(node, "sampleName");
             if (!cJSON_AddStringToObject(node, "sample", samples[at].data()) ||

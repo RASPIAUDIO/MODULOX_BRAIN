@@ -75,14 +75,18 @@ public:
         {
             algorithm_ = s.algorithm; carriers_ = topologies[algorithm_].carriers;
             inputs_ = topologies[algorithm_].inputs;
-            inverse_carriers_ = 1.0f / std::popcount(unsigned(carriers_));
+            constexpr float inverse_count[] = {0.f, 1.f, .5f, 1.f / 3, .25f};
+            inverse_carriers_ = inverse_count[std::popcount(unsigned(carriers_))];
             const float base = Osc::note_step(note_) * s.tuning * glide;
             for (unsigned i=0; i<4; ++i) {
                 // Frequencies wrap naturally above the sample rate; do not clamp the operator ratios.
-                steps_[i] = uint32_t(uint64_t(base * s.ratios[i]));
+                if (base != last_base_ || s.ratios[i] != last_ratios_[i])
+                    steps_[i] = uint32_t(uint64_t(base * s.ratios[i]));
                 envelopes_[i].update_parameters(s.envelopes[i]);
                 level_steps_[i] = (s.levels[i] - levels_[i]) / 32;
             }
+            last_base_ = base;
+            last_ratios_ = s.ratios;
             depth_step_ = (s.depth - depth_) / 32;
             feedback_amount_ = unsigned(s.feedback);
             target_gain_ = s.gain;
@@ -95,10 +99,15 @@ public:
             const unsigned amount = unsigned(std::clamp(depth_,0.f,512.f));
             for (unsigned i=0; i<4; ++i) {
                 levels_[i] += level_steps_[i];
-                float input = 0;
-                for (unsigned j=0; j<i; ++j) if (inputs_[i] & (1u << j)) input += value[j];
-                uint32_t offset = Osc::phase_modulation(input, amount);
-                if (!i) offset += Osc::phase_modulation((feedback_[0] + feedback_[1]) * 0.5f, feedback_amount_);
+                uint32_t offset = 0;
+                if (amount && inputs_[i]) {
+                    float input = 0;
+                    for (unsigned mask = inputs_[i]; mask; mask &= mask - 1)
+                        input += value[std::countr_zero(mask)];
+                    offset = Osc::phase_modulation(input, amount);
+                }
+                if (!i && feedback_amount_)
+                    offset += Osc::phase_modulation((feedback_[0] + feedback_[1]) * 0.5f, feedback_amount_);
                 value[i] = Osc::sample(0, phases_[i] + offset) * levels_[i] * envelopes_[i].next();
                 phases_[i] += steps_[i];
                 if (carriers_ & (1u << i)) output += value[i];
@@ -110,7 +119,8 @@ public:
     private:
         std::array<Adsr::Voice,4> envelopes_{Adsr::Voice{44100},Adsr::Voice{44100},Adsr::Voice{44100},Adsr::Voice{44100}};
         std::array<uint32_t,4> phases_{}, steps_{};
-        std::array<float,4> levels_{}, level_steps_{};
+        std::array<float,4> levels_{}, level_steps_{}, last_ratios_{};
+        float last_base_ = -1;
         std::array<float,2> feedback_{};
         std::array<uint8_t,4> inputs_{};
         unsigned note_=60, algorithm_=4, carriers_=10, feedback_amount_=0;

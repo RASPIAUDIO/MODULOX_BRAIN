@@ -27,14 +27,29 @@ public:
         gain_ = 1.0f + 0.15f * effect_parameter(params_[1], drive);
         wet_ = 0.01f * effect_parameter(params_[2], mix);
     }
-    float process(float input) const
+    void process(const float* input, float* output, unsigned frames, float scale = 1) const
     {
-        const float drive = input * gain_;
-        const float shaped = mode_ == 0 ? drive / (1.0f + std::abs(drive))
-                                         : std::clamp(drive, -1.0f, 1.0f);
-        return input + (shaped - input) * wet_;
+        if (wet_ == 0) {
+            if (input != output) std::copy_n(input, frames, output);
+        } else if (mode_ == 0) {
+            render<false>(input, output, frames, scale);
+        } else {
+            render<true>(input, output, frames, scale);
+        }
     }
 private:
+    template<bool hard>
+    void render(const float* input, float* output, unsigned frames, float scale) const
+    {
+        const float inverse_scale = 1 / scale;
+        for (unsigned i = 0; i < frames; ++i) {
+            const float sample = input[i] * inverse_scale;
+            const float drive = sample * gain_;
+            const float shaped = hard ? std::clamp(drive, -1.0f, 1.0f)
+                                      : drive / (1.0f + std::abs(drive));
+            output[i] = (sample + (shaped - sample) * wet_) * scale;
+        }
+    }
     static constexpr const char* modes[] = {"Soft", "Hard"};
     Parameter params_[3] = {{"Mode",0,1,1,0,"",modes}, {"Drive",0,100,1,25,"%"},
                             {"Mix",0,100,1,100,"%"}};
@@ -104,7 +119,8 @@ public:
             const float send_l = mode == 1 ? in_l : (in_l + in_r) * 0.5f;
             const float send_r = mode == 1 ? in_r : 0;
             buffer_[position_] = pcm(send_l + (mode == 2 ? dr : dl) * feedback);
-            right_[position_] = pcm(send_r + (mode == 2 ? dl : dr) * feedback);
+            // Mono never reads the right delay line. A mode change already clears its history.
+            if (mode) right_[position_] = pcm(send_r + (mode == 2 ? dl : dr) * feedback);
             left[i] = in_l + (dl - in_l) * wet;
             right[i] = in_r + (dr - in_r) * wet;
             if (++position_ == capacity) position_ = 0;

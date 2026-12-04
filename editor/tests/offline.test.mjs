@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { readFile, readdir, mkdtemp, rm } from "node:fs/promises";
 import { spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import { request as httpRequest } from "node:http";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { unpackPatch } from "../dist/patch-files.mjs";
 import { validatePatch, offlineCatalog } from "../dist/patch.mjs";
 import { loadPresetAssets } from "../dist/preset-assets.mjs";
+import { validateFirmware } from "../dist/firmware.mjs";
 
 const editor = fileURLToPath(new URL("../", import.meta.url));
 const powershell = join(process.env.SystemRoot, "System32/WindowsPowerShell/v1.0/powershell.exe");
@@ -45,6 +48,7 @@ try {
   await run(["-File", script, "-Port", String(port), "-NoBrowser"]);
   assert.equal((await (await request("/__modulox/status")).json()).instance, first.instance);
   const root = await request("/"); assert.equal(root.status, 200); assert.match(root.bytes.toString(), /Mes patches/);
+  assert.match(root.bytes.toString(), /id="open-felucca" href="\.\/felucca\.html"/);
   assert.match((await request("/i18n.mjs")).headers["content-type"], /javascript/);
   assert.match((await request("/midi-keyboard.mjs")).headers["content-type"], /javascript/);
   assert.match((await request("/device-screen.mjs")).headers["content-type"], /javascript/);
@@ -68,6 +72,21 @@ try {
   }
   const head = await request("/app.mjs", { method: "HEAD" }); assert.equal(head.bytes.length, 0); assert.ok(Number(head.headers["content-length"]) > 0);
   const factoryModule = await request("/factory-bank.mjs"); assert.equal(factoryModule.status, 200); assert.match(factoryModule.headers["content-type"], /javascript/);
+  const felucca = await request("/felucca.html");
+  assert.equal(felucca.status, 200);
+  assert.match(felucca.bytes.toString(), /Installer Felucca/);
+  assert.match(felucca.bytes.toString(), /<option value="sloop">Sloop 2\.8\.5<\/option>/);
+  assert.match((await request("/felucca.mjs")).headers["content-type"], /javascript/);
+  assert.match((await request("/felucca.css")).headers["content-type"], /css/);
+  for (const mode of ["felucca", "sloop"]) {
+    const manifest = await (await request(`/firmware/s3-32m16m/${mode}.json`)).json();
+    const image = await request("/firmware/s3-32m16m/" + manifest.file);
+    assert.equal(image.status, 200);
+    assert.equal(image.bytes.length, manifest.size);
+    assert.equal(createHash("sha256").update(image.bytes).digest("hex"), manifest.sha256);
+    assert.ok(manifest.version.split("-")[1].startsWith(mode + "."));
+    await validateFirmware(image.bytes, manifest);
+  }
   assert.equal((await request("/factory-install.mjs")).status, 200);
   const factory = await (await request("/factory/latest.json")).json();
   assert.equal(factory.size, 0x1000000);
@@ -90,6 +109,13 @@ try {
   for (const type of ["Phaser", "Flanger"]) {
     const example = await (await request(`/examples/INPUT-${type}.json`)).json();
     assert.equal(validatePatch(example, offlineCatalog), "");
+  }
+  assert.match((await request("/sequencers.mjs")).headers["content-type"],/javascript/);
+  for(const type of ["Step-Seq","MIDI-File","Euclidean"]) {
+    const response=await request(`/examples/${type}-Demo.json`);assert.equal(response.status,200);
+    const example=await unpackPatch(response.bytes.toString());assert.equal(validatePatch(example.patch,offlineCatalog),"");
+    if(type==="Step-Seq")assert.equal(example.samples.length,4);
+    if(type==="MIDI-File")assert.equal(example.sequences.length,1);
   }
   const release = await (await request("/firmware/latest.json")).json();
   const binary = await request("/firmware/" + release.file);

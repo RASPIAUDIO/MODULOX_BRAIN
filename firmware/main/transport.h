@@ -27,13 +27,15 @@ public:
 
     void configure(Config config)
     {
-        if (config.source != config_.source || config.ppqn != config_.ppqn) {
+        const bool changed = config.source != config_.source || config.ppqn != config_.ppqn;
+        if (changed) {
             clear_external();
             beat_ = 0;
             ++generation_;
         }
         config_ = config;
-        if (!config.source) tempo_ = config.bpm;
+        if (!config.source && tempo_ != config.bpm) set_tempo(config.bpm);
+        if (changed && config.source) update_timeout();
     }
 
     void receive(const ClockEvent& event)
@@ -62,7 +64,7 @@ public:
             if (interval && interval < 8'000'000) {
                 const double measured = 60'000'000.0 / (interval * ppqn);
                 if (measured >= 10 && measured <= 600) {
-                    tempo_ = locked_ ? tempo_ + 0.2 * (measured - tempo_) : measured;
+                    set_tempo(locked_ ? tempo_ + 0.2 * (measured - tempo_) : measured);
                     locked_ = true;
                 }
             }
@@ -86,9 +88,7 @@ public:
         reset_ = observed_generation_ != generation_;
         observed_generation_ = generation_;
         if (config_.source && last_pulse_) {
-            const unsigned ppqn = config_.source == 3 ? sync_ppqn_values[config_.ppqn] : 24;
-            const uint64_t timeout = std::max<uint64_t>(1'000'000, 180'000'000.0 / (tempo_ * ppqn));
-            if (now > last_pulse_ && now - last_pulse_ > timeout) {
+            if (now > last_pulse_ && now - last_pulse_ > timeout_) {
                 locked_ = false;
                 if (!config_.loss) external_running_ = false;
                 last_pulse_ = 0;
@@ -100,7 +100,12 @@ public:
         started_ = running_ && !was_running_;
         was_running_ = running_;
         if (running_) {
-            double amount = tempo_ / 60 * frames / sample_rate;
+            if (cached_frames_ != frames || cached_rate_ != sample_rate) {
+                cached_frames_ = frames;
+                cached_rate_ = sample_rate;
+                block_increment_ = tempo_ / 60 * frames / sample_rate;
+            }
+            double amount = block_increment_;
             if (config_.source) {
                 const double correction = std::clamp(correction_ * 0.04, -amount * 0.25, amount * 0.25);
                 amount += correction;
@@ -115,6 +120,7 @@ public:
         const double length = division_beats[division];
         return running_ && (reset_ || started_ || std::floor(beat_ / length) != std::floor(previous_ / length));
     }
+    bool needs_wall_time() const { return config_.source && last_pulse_; }
     bool running() const { return running_; }
     bool reset() const { return reset_; }
     double beat() const { return beat_; }
@@ -128,6 +134,19 @@ public:
         }
     }
 private:
+    void update_timeout()
+    {
+        const unsigned ppqn = config_.source == 3 ? sync_ppqn_values[config_.ppqn] : 24;
+        timeout_ = std::max<uint64_t>(1'000'000, 180'000'000.0 / (tempo_ * ppqn));
+    }
+
+    void set_tempo(double tempo)
+    {
+        tempo_ = tempo;
+        cached_rate_ = 0;
+        if (config_.source) update_timeout();
+    }
+
     void clear_external()
     {
         last_pulse_ = 0;
@@ -137,7 +156,9 @@ private:
     }
     Config config_{120, 0, 1, 1, 0};
     double beat_ = 0, previous_ = 0, pulse_beat_ = 0, tempo_ = 120, correction_ = 0;
-    uint64_t last_pulse_ = 0;
+    double block_increment_ = 0;
+    unsigned cached_frames_ = 0, cached_rate_ = 0;
+    uint64_t last_pulse_ = 0, timeout_ = 0;
     unsigned generation_ = 1, observed_generation_ = 0;
     bool external_running_ = false, stopped_ = false, pending_start_ = false, locked_ = false;
     bool running_ = false, was_running_ = false, reset_ = false, started_ = false;

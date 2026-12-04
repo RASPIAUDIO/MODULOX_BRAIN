@@ -2,10 +2,13 @@ import { tr } from "./i18n.mjs";
 import { decodeWave, encodeWave, waveBytes, waveNameBytes } from "./waves.mjs";
 import { waveId } from "./waves.mjs";
 import { maxSampleBytes, sampleChunkBytes } from "./samples.mjs";
+import { patchSamples, patchSequences, validateSequence, maxSequenceBytes } from "./sequencers.mjs";
 import { sampleModuleTypes } from "./patch.mjs?v=9";
 
 const decoder = new TextDecoder("utf-8", { fatal: true });
 const encoder = new TextEncoder();
+// The device can be busy reading a patch or scanning the sample partition.
+const storageReadTimeoutMs = 30000;
 
 class DeviceError extends Error {
   constructor(code) {
@@ -39,6 +42,12 @@ class DeviceError extends Error {
   }
 }
 
+class InvalidJsonResponse extends Error {
+  constructor(command, cause) {
+    super(tr("Réponse JSON invalide du Modulox pour {0}.", command), { cause });
+  }
+}
+
 // Telemetry and user transfers share the same serial stream. Queue complete
 // exchanges so polling can never consume an upload ACK or a sample response.
 const exchanges = new WeakMap();
@@ -55,6 +64,7 @@ async function rawExchange(port, run, timeoutMs = 8000) {
   let bytes = new Uint8Array();
   let timedOut = false;
   let timer;
+  let commandName;
 
   function armTimeout() {
     clearTimeout(timer);
@@ -82,16 +92,17 @@ async function rawExchange(port, run, timeoutMs = 8000) {
     return value;
   }
 
-  async function line() {
-    while (!bytes.includes(10) && bytes.length < 128) await fill();
+  async function line(limit = 128) {
+    while (!bytes.includes(10) && bytes.length < limit) await fill();
     const end = bytes.indexOf(10);
-    if (end < 0 || end >= 128) throw new Error(tr("Réponse série invalide."));
+    if (end < 0 || end >= limit) throw new Error(tr("Réponse série invalide."));
     const value = decoder.decode((await take(end + 1)).subarray(0, end));
     if (value === "ERR" || value.startsWith("ERR ")) throw new DeviceError(value.slice(4));
     return value;
   }
 
   async function command(value) {
+    commandName = value.split(" ", 1)[0];
     armTimeout();
     await writer.write(encoder.encode(value + "\n"));
   }
@@ -103,8 +114,16 @@ async function rawExchange(port, run, timeoutMs = 8000) {
   }
 
   async function json(max) {
-    const size = await number(max);
-    return JSON.parse(decoder.decode(await take(size)));
+    const body = await take(await number(max));
+    try {
+      const value = JSON.parse(decoder.decode(body));
+      if (!value || typeof value !== "object" || Array.isArray(value)) {
+        throw new TypeError("Expected a JSON object");
+      }
+      return value;
+    } catch (error) {
+      throw new InvalidJsonResponse(commandName, error);
+    }
   }
 
   try {
@@ -125,9 +144,32 @@ async function rawExchange(port, run, timeoutMs = 8000) {
 export const fetchResources = port => exchange(port, async ({ command, json }) => {
   await command("RESOURCES"); return json(4096);
 });
+export function setMidiControlFrames(port, frames) {
+  if (frames !== 32 && frames !== 128) throw new RangeError("Cadence MIDI invalide.");
+  return exchange(port, async ({ command, number }) => {
+    await command(`MIDIBLOCK ${frames}`);
+    await number(0);
+  });
+}
 export const fetchFirmwareInfo = port => exchange(port, async ({ command, json }) => {
   await command("FWINFO"); return json(2048);
 });
+
+export function feluccaRequest(port, request, max = 0) {
+  return exchange(port, async ({ command, line, take }) => {
+    await command(request);
+    for (let skipped = 0; skipped < 32; ++skipped) {
+      const received = (await line(1024)).trimEnd();
+      if (received.startsWith("FL ERR ")) throw new DeviceError(received.slice(7));
+      const match = /^FL OK (\d+)$/.exec(received);
+      if (!match) continue;
+      const size = Number(match[1]);
+      if (size > max) break;
+      return take(size);
+    }
+    throw new Error(tr("Réponse série invalide."));
+  }, 2500);
+}
 
 export function fetchScreenBands(port, revision, firstBand, maxBytes) {
   return exchange(port, async ({ command, number, take }) => {
@@ -175,10 +217,22 @@ export async function fetchPatches(port) {
     try {
       catalog = await json(24576);
     } catch (error) {
-      if (!(error instanceof DeviceError) || error.code !== "") throw error;
+      if (!(error instanceof InvalidJsonResponse) &&
+          (!(error instanceof DeviceError) || error.code !== "")) throw error;
+    }
+    let firmware = catalog?.firmware;
+    if (!catalog) {
+      // Older boards may not expose either command. Newer boards with a
+      // broken catalog still need FWINFO to install a corrective OTA update.
+      await command("FWINFO");
+      try {
+        firmware = await json(2048);
+      } catch (error) {
+        if (!(error instanceof DeviceError) || error.code !== "") throw error;
+      }
     }
     await command("LIST");
-    const count = await number(catalog?.maxPatches ?? 16);
+    const count = await number(catalog?.maxPatches ?? 64);
     const entries = [];
     for (let i = 0; i < count; i++) {
       const match = /^(\d+) ([\w.-]+\.json)$/.exec(await line());
@@ -187,10 +241,10 @@ export async function fetchPatches(port) {
     }
     for (const entry of entries) {
       await command("GET " + entry.id);
-      entry.patch = await json(catalog?.maxBytes ?? 2048);
+      entry.patch = await json(catalog?.maxBytes ?? 4096);
     }
-    return { catalog, entries };
-  });
+    return { catalog, entries, firmware };
+  }, storageReadTimeoutMs);
 }
 
 async function uploadWaves(session, ids, library, progress) {
@@ -248,6 +302,32 @@ async function sendSample(session, id, sample, progress, name) {
   }
 }
 
+async function sendSequence(session,id,sequence) {
+  const {command,line,number,write}=session;
+  await command("QHAS "+id);if(await number(1))return;
+  if(!sequence)throw new Error("Réimporte le fichier MIDI associé au patch.");
+  validateSequence(sequence.data);
+  if(await waveId(sequence.data)!==id)throw new Error("Séquence MIDI corrompue.");
+  await command(`QBEGIN ${id} ${sequence.data.length}`);await number(0);
+  for(let at=0;at<sequence.data.length;at+=sampleChunkBytes){
+    const chunk=sequence.data.subarray(at,at+sampleChunkBytes);
+    await command("QCHUNK "+chunk.length);if(await line()!=="READY")throw new Error("Transfert MIDI interrompu.");
+    await write(chunk);await number(0);
+  }
+  await command("QCOMMIT");await number(0);
+}
+
+export async function fetchSequence(port,id,name=id) {
+  return exchange(port,async({command,number,take})=>{
+    const parts=[];let offset=0;
+    for(;;){await command(`QGET ${id} ${offset}`);const count=await number(sampleChunkBytes);if(!count)break;
+      if(offset+count>maxSequenceBytes)throw new Error("Séquence MIDI trop volumineuse.");parts.push(await take(count));offset+=count;}
+    const data=new Uint8Array(offset);let at=0;for(const part of parts){data.set(part,at);at+=part.length;}
+    validateSequence(data);if(await waveId(data)!==id)throw new Error("Séquence MIDI corrompue.");
+    return {id,name,data};
+  });
+}
+
 export const uploadSample = (port, sample, progress, sampleNames) =>
   exchange(port, (session) => sendSample(session, sample.id, sample, progress, sampleNames ? sample.name : undefined));
 
@@ -289,7 +369,7 @@ export async function fetchSampleLibrary(port) {
       offset = result.next;
     }
     throw new Error(tr("Catalogue de samples trop volumineux."));
-  });
+  }, storageReadTimeoutMs);
 }
 
 export async function fetchSamplePreview(port, id) {
@@ -331,7 +411,7 @@ export async function renameSample(port, id, name) {
   });
 }
 
-export async function uploadPatch(port, key, patch, maxBytes, maxPatches, library, progress, samples, sampleProgress, sampleNames) {
+export async function uploadPatch(port, key, patch, maxBytes, maxPatches, library, progress, samples, sampleProgress, sampleNames, sequences) {
   const payload = encoder.encode(JSON.stringify(patch));
   if (!payload.length || payload.length > maxBytes) throw new Error(tr("Le patch dépasse {0} octets.", maxBytes));
   return exchange(port, async (session) => {
@@ -344,12 +424,12 @@ export async function uploadPatch(port, key, patch, maxBytes, maxPatches, librar
       await number(0);
       await uploadWaves(session, patch.waves, library, progress);
     }
-    const selectedSamples = new Map(patch.modules.filter((node) => sampleModuleTypes.includes(node.type))
-      .map((node) => [node.sample, node.sampleName]));
+    const selectedSamples = new Map(patchSamples(patch));
     for (const [id, name] of selectedSamples) {
       const sample = samples?.get(id);
       await sendSample(session, id, sample, sampleProgress, sampleNames ? name ?? sample?.name : undefined);
     }
+    for(const [id] of patchSequences(patch))await sendSequence(session,id,sequences?.get(id));
     await command("PUT " + key + " " + payload.length);
     if (await line() !== "READY") throw new Error(tr("Le Modulox n’est pas prêt à recevoir le patch."));
     await write(payload);

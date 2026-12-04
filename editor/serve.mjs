@@ -3,10 +3,14 @@ import { readFile, readdir } from "node:fs/promises";
 
 const assets = new Map([
   ["/", ["./dist/index.html", "text/html"]],
+  ["/felucca.html", ["./dist/felucca.html", "text/html"]],
+  ["/felucca.css", ["./dist/felucca.css", "text/css"]],
+  ["/felucca.mjs", ["./dist/felucca.mjs", "text/javascript"]],
   ["/style.css", ["./dist/style.css", "text/css"]],
   ["/app.mjs", ["./dist/app.mjs", "text/javascript"]],
   ["/i18n.mjs", ["./dist/i18n.mjs", "text/javascript"]],
   ["/midi-keyboard.mjs", ["./dist/midi-keyboard.mjs", "text/javascript"]],
+  ["/sequencers.mjs", ["./dist/sequencers.mjs", "text/javascript"]],
   ["/device-screen.mjs", ["./dist/device-screen.mjs", "text/javascript"]],
   ["/modulox-emulator.wasm", ["./dist/modulox-emulator.wasm", "application/wasm"]],
   ["/modulox-emulator-rom.bin", ["./dist/modulox-emulator-rom.bin", "application/octet-stream"]],
@@ -36,6 +40,8 @@ const assets = new Map([
   ]),
 ]);
 
+for(const name of ["INPUT-Reverb","INPUT-Phaser","INPUT-Flanger","Step-Seq-Demo","MIDI-File-Demo","Euclidean-Demo"])
+  assets.set(`/examples/${name}.json`,[`./dist/examples/${name}.json`,"application/json"]);
 const server = createServer(async (request, response) => {
   const path = request.url.split("?", 1)[0];
   if (path === "/presets/index.json") {

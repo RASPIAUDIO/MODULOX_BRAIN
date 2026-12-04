@@ -478,6 +478,30 @@ une pause, un enregistrement ou une mise à jour. Les mesures heap et les
 allocations JSON restent sur le cœur de contrôle. Le cœur audio publie
 seulement des compteurs atomiques ; aucune lecture de heap n'y est ajoutée.
 
+Depuis la 1.9.0-dev.4, `RESOURCES` inclut `audioCyclesPerBlock`.
+Les compteurs sont des moyennes sur un bloc sur seize pendant la fenêtre
+de mesure. `directSamplerAndOutput` regroupe lecture et conversion
+stéréo sur le chemin direct. `mixAndSharedEffects` inclut le traitement
+des effets partagés. La jauge globale couvre aussi les files d’événements
+et les autres étapes du rendu.
+
+La commande USB `AUDIOBENCH` compare le même PCM en SRAM et PSRAM.
+Elle renvoie la médiane de cinq passages de 8192 échantillons par mémoire,
+en cycles par bloc de 32, sur le cœur de contrôle. Pour évaluer l’écran
+pendant le jeu, comparer `RESOURCES` sur le même patch, écran fixe puis
+écran animé, en relevant également `cpuPeak` et `overBudgetBlocks`.
+
+Depuis la 1.9.0-dev.5, **Ressources → Cadence MIDI et horloge externe**
+permet de comparer 128 échantillons (2,90 ms, réglage initial) et 32
+(0,73 ms). Le Modulox mémorise le choix. Le DSP, les séquenceurs internes
+et l'application des commandes urgentes conservent leur cadence de bloc
+de 32 échantillons. Le MIDI USB/DIN et les fronts d'horloge sont toujours
+reçus sur le cœur de contrôle. Seule leur application au moteur audio est
+regroupée. Les messages qui arrivent dans un même intervalle gardent
+l'ordre de leur file, mais peuvent déclencher dans le même bloc audio.
+Après le changement, attendre jusqu'à une fenêtre de mesure valide puis
+actualiser la mesure avec le même patch et la même séquence.
+
 La reverb 1.5.0 évite les additions de rampes à paramètres constants et
 partage le calcul du prédélai entre L/R avec un bouclage borné. Une comparaison
 PC temporaire à la version 1.4.0 a vérifié 320 000 frames stéréo identiques
@@ -655,3 +679,42 @@ Test hôte : `tests/run-modulation-effects-test.cmd` (bypass, séparation L/R,
 signal traité, extrêmes des réglages, réinjection ±90 %, extinction, graphe
 INPUT réel et remise à zéro). Test éditeur : `node --test
 editor/tests/modulation-effects.test.mjs`. L'écoute matérielle reste à valider.
+
+## Séquenceurs (1.9.0-dev, local)
+
+Les slots 49–51 ajoutent MIDI File, Step Seq et Euclidean sans renumérotation.
+Le catalogue annonce `sequencers` et `maxSequenceBytes`. Les générateurs MIDI
+utilisent les sources internes 3/4 pour les notes, distinctes d'USB/DIN ; leur
+arrêt libère uniquement leurs propres voix. Ils n'injectent pas de CC dans MIDI Learn.
+Step Seq est une source audio mono commune, avec quatre Sampler/Voice one-shot
+indépendants. Les quatre références de samples s'ajoutent aux ressources du patch
+après les quatre références historiques ; les buffers identiques sont partagés.
+
+`sequencers.h` contient les moteurs à traitement borné par bloc (32 frames).
+Le lecteur MIDI conserve le reste de phase aux boucles pour éviter la dérive,
+borne les événements par bloc et coupe ses notes lors d'un arrêt/fin/changement
+de patch. Les deux séquenceurs rythmiques conservent une phase en temps musicaux.
+Leurs transports internes sont indépendants de la synchronisation Clock existante.
+Tous les Run sont remis à Stop à `select_plan`.
+
+`sequence_store.h` stocke les fichiers convertis dans `/samples/sq_<sha14>`,
+hors bibliothèque WAV. Format MSEQ v1 : en-tête de 16 octets (magic, version,
+durée en ticks, nombre d'événements LE32), puis événements de 8 octets
+(tick LE32, note, vélocité ou zéro pour Note Off, canal, réservé zéro).
+Résolution 960 ticks/temps, taille maximale 64 Kio. L'import JavaScript et le
+firmware contrôlent taille, ordre, durée et densité ; SHA vérifié à l'envoi
+et au chargement. QHAS/QBEGIN/QCHUNK/QCOMMIT/QGET transportent les ressources
+par blocs de 4 Kio avant PUT. Une erreur, un timeout ou la déconnexion annule
+l'upload incomplet. Les lectures et allocations se font à la préparation,
+jamais dans le callback audio. Les patches portables incluent les séquences.
+
+`sequencer_panel.h` dessine la grille 8×4, les pages chaîne/transport et le
+cercle euclidien. La grille est éditée via des masques atomiques de 8 bits,
+sauvegardés avec les valeurs du patch par Settings → Save patch. Les commandes
+USB du panneau utilisent exactement les mêmes actions que les boutons physiques.
+
+Vérification : `tests/run-sequencers-test.cmd` et `node --test
+editor/tests/sequencers.test.mjs` couvrent les horloges/boucles, stops, notes,
+masques, 4 lecteurs simultanés, chaînes, géométrie LCD, moteur réel, SMF/sustain,
+ressources portables, mémoire et transferts USB. Les mesures CPU et essais
+auditifs/manipulations sur le matériel restent à faire.

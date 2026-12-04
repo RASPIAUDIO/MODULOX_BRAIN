@@ -5,7 +5,7 @@
 
 using ModuleMask = uint64_t;
 inline constexpr ModuleMask module_bit(unsigned slot) { return ModuleMask{1} << slot; }
-inline constexpr unsigned max_patch_modules = 49;
+inline constexpr unsigned max_patch_modules = 53;
 inline constexpr unsigned fm4_parameter_count = 30;
 inline constexpr unsigned max_patch_inputs = 3;
 inline constexpr unsigned max_mix_buses = 12;
@@ -15,16 +15,16 @@ enum PatchModule : int8_t { oscillator, envelope, filter, oscillator2, oscillato
                            lfo2, lfo3, env1, env2, midi, disto, delay, sampler, sampler2, sampler3, granulizer,
                            clock1, clock2, arp, sample_hold, sample_hold2, random1, random2, gain_offset, slew,
                            noise, sub, vca, ring_mod, wavefolder,
-                           pan, pan2, pan3, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger };
+                           pan, pan2, pan3, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger, midi_file, step_seq, euclidean, sampler4 };
 inline constexpr int8_t no_module = -1;
 inline constexpr const char* patch_module_types[] = {
     "Osc", "ADSR", "Filter", "Osc", "Osc", "Mix", "LFO", "LFO", "LFO",
     "Env", "Env", "MIDI", "Disto", "Delay", "Sampler", "Sampler", "Sampler", "Granulizer",
     "Clock", "Clock", "Arpeggiator", "S&H", "S&H", "Random", "Random", "Gain/Offset", "Slew",
     "Noise", "Sub", "VCA", "Ring Mod", "Wavefolder",
-    "Pan", "Pan", "Pan", "Chorus", "Rotary", "Stereo", "Mono", "Stereo Mix", "FM4", "Reverb", "Decimator", "Bitcrusher", "Compressor", "TB-303", "INPUT", "Phaser", "Flanger"};
+    "Pan", "Pan", "Pan", "Chorus", "Rotary", "Stereo", "Mono", "Stereo Mix", "FM4", "Reverb", "Decimator", "Bitcrusher", "Compressor", "TB-303", "INPUT", "Phaser", "Flanger", "MIDI File", "Step Seq", "Euclidean", "Sampler"};
 inline constexpr unsigned patch_module_inputs[] = {0, 1, 1, 0, 0, 3, 0, 0, 0, 0, 0, 0, 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 2, 1,
-                                                  1, 1, 1, 1, 1, 2, 1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 1};
+                                                  1, 1, 1, 1, 1, 2, 1, 3, 0, 1, 1, 1, 1, 1, 0, 1, 1, 0, 0, 0, 0};
 static_assert(std::size(patch_module_types) == max_patch_modules && std::size(patch_module_inputs) == max_patch_modules);
 inline constexpr std::array stereo_slots{delay, pan, pan2, pan3, chorus, rotary, stereo_join, stereo_mix, reverb, compressor, phaser, flanger};
 inline constexpr int stereo_buffer(int slot)
@@ -36,16 +36,26 @@ inline constexpr bool stereo_output(int slot) { return stereo_buffer(slot) >= 0;
 inline constexpr bool stereo_input(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == mono_down || slot == stereo_mix || slot == reverb || slot == compressor || slot == phaser || slot == flanger; }
 inline constexpr bool shared_effect(int slot) { return slot == delay || slot == chorus || slot == rotary || slot == reverb || slot == compressor || slot == phaser || slot == flanger; }
 inline constexpr std::array oscillator_slots{oscillator, oscillator2, oscillator3};
-inline constexpr std::array sampler_slots{sampler, sampler2, sampler3};
-inline constexpr std::array sample_slots{sampler, sampler2, sampler3, granulizer};
-inline constexpr bool sample_slot(unsigned slot) { return slot >= sampler && slot <= granulizer; }
+inline constexpr std::array sampler_slots{sampler, sampler2, sampler3, sampler4};
+inline constexpr std::array sample_slots{sampler, sampler2, sampler3, sampler4, granulizer, step_seq, step_seq, step_seq, step_seq};
+inline constexpr unsigned granular_sample_index = sampler_slots.size();
+inline constexpr unsigned step_sample_offset = granular_sample_index + 1;
+inline constexpr bool is_sampler_slot(unsigned slot)
+{
+    return (slot >= sampler && slot <= sampler3) || slot == sampler4;
+}
+inline constexpr bool sample_slot(unsigned slot) { return is_sampler_slot(slot) || slot == granulizer; }
+inline constexpr unsigned sample_index(unsigned slot)
+{
+    return slot == granulizer ? granular_sample_index : slot == sampler4 ? sampler_slots.size() - 1 : slot - sampler;
+}
 inline constexpr std::array lfo_slots{lfo, lfo2, lfo3};
 inline constexpr std::array env_slots{env1, env2};
 inline constexpr std::array utility_slots{sample_hold, sample_hold2, random1, random2, gain_offset, slew};
 inline constexpr bool envelope_source(int slot) { return slot == env1 || slot == env2; }
 inline constexpr bool utility_source(int slot) { return slot >= sample_hold && slot <= slew; }
 inline constexpr bool clock_module(int slot) { return slot == clock1 || slot == clock2; }
-inline constexpr bool midi_source(int slot) { return slot == midi || slot == arp; }
+inline constexpr bool midi_source(int slot) { return slot == midi || slot == arp || slot == midi_file || slot == euclidean; }
 inline constexpr bool modulation_source(int8_t slot)
 {
     return (slot >= lfo && slot <= env2) || utility_source(slot);
@@ -56,7 +66,8 @@ inline constexpr bool audio_source(int8_t slot)
 }
 inline constexpr unsigned module_limit(PatchModule slot)
 {
-    return slot == oscillator || slot == lfo || slot == sampler || slot == pan ? 3
+    return slot == sampler ? sampler_slots.size()
+        : slot == oscillator || slot == lfo || slot == pan ? 3
         : slot == env1 || slot == clock1 || slot == sample_hold || slot == random1 ? 2 : 1;
 }
 inline constexpr int8_t output_slot = max_patch_modules;
@@ -112,6 +123,7 @@ inline constexpr bool control_input(int slot, unsigned port)
 }
 inline constexpr bool midi_input(int8_t slot, unsigned port)
 {
+    if (is_sampler_slot(slot)) return port == midi_trigger;
     if (slot == vca || slot == noise) return port == midi_velocity;
     if (slot == oscillator || slot == oscillator2 || slot == oscillator3 ||
         slot == sub || slot == fm4 || (slot >= lfo && slot <= lfo3)) {
@@ -154,7 +166,7 @@ struct AudioPlan {
     int8_t output = no_module;
     Path path = Path::graph;
     bool has(int slot) const { return modules & module_bit(slot); }
-    bool explicit_midi() const { return has(midi) || has(arp); }
+    bool explicit_midi() const { return has(midi) || has(arp) || has(midi_file) || has(euclidean); }
     bool midi_to(int slot, unsigned port) const { return midi_inputs[slot] & (1u << port); }
 };
 
@@ -166,7 +178,7 @@ inline bool configure_audio_plan(AudioPlan& plan)
     plan.mix_graph = plan.stereo_graph;
     for (unsigned i = 0; i < plan.count; ++i) {
         const int slot = plan.order[i];
-        plan.shared[slot] = shared_effect(slot) || slot == audio_input;
+        plan.shared[slot] = shared_effect(slot) || slot == audio_input || slot == step_seq;
         for (int input : plan.inputs[slot]) if (input >= 0) plan.shared[slot] = plan.shared[slot] || plan.shared[input];
         if (plan.shared[slot]) {
             plan.mix_graph = true;

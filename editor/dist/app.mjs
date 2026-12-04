@@ -1,24 +1,33 @@
+import { sequencerTypes, renderSequencer, readSequences, saveSequence, patchSamples, patchSequences } from "./sequencers.mjs";
+import { fetchSequence } from "./protocol.mjs?v=26";
 import { initializeLanguage, tr } from "./i18n.mjs";
-import { fetchResources, deleteDeviceSample, deletePatch, fetchPatches, fetchSample, fetchSampleLibrary, fetchSamplePreview, fetchWave, renameSample, uploadPatch, uploadSample, fetchFirmwareInfo, uploadFirmware, rollbackFirmware } from "./protocol.mjs?v=21";
+import { fetchResources, setMidiControlFrames, deleteDeviceSample, deletePatch, fetchPatches, fetchSample, fetchSampleLibrary, fetchSamplePreview, fetchWave, renameSample, uploadPatch, uploadSample, fetchFirmwareInfo, uploadFirmware, rollbackFirmware } from "./protocol.mjs?v=26";
 import { builtinWaves, deleteWave, drawWave, maxPatchWaves, readLibrary, readWave, saveWaves } from "./waves.mjs?v=4";
 import {
   connectionError, firstOscillator, fm4Topologies, modulationError, moduleSpec, nodeSpec, normalizePatch, offlineCatalog, outputModule,
   patchForDevice, pitchCatalog, playSettings, routingError, sampleModuleTypes, timingModuleTypes, usesVaExpansion,
   modulePaletteGroups, simpleEffectTypes, stereoModuleTypes, usesFm4, vaModuleTypes, validatePatch, patchCategories,
-} from "./patch.mjs?v=19";
+} from "./patch.mjs?v=20";
 import { deleteSample, drawSample, readSample, readSamples, sampleRate, sampleWav, saveSample } from "./samples.mjs?v=7";
 import { loadPresetAssets } from "./preset-assets.mjs";
-import { loadFactoryBank, planFactoryUpload, uploadFactoryBank } from "./factory-bank.mjs?v=2";
+import { loadFactoryBank, planFactoryUpload, uploadFactoryBank } from "./factory-bank.mjs?v=4";
 import { packPatch, readPatchFile, writePatchFile, folderPreference } from "./patch-files.mjs";
 import { compareVersions, fetchFirmwareRelease, fetchFirmwareImage, readFirmwareFile, validateFirmware } from "./firmware.mjs";
 import { boardForModel, defaultBoard, boardProfiles } from "./hardware.mjs";
 import { recoverFirmware } from "./firmware-recovery.mjs";
 import { factoryConsentValid, prepareFactoryInstaller } from "./factory-install.mjs";
 import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=3";
-import { initializeDeviceScreen } from "./device-screen.mjs?v=3";
-import { initializeModuloxEmulator } from "./modulox-emulator.mjs?v=2";
+import { initializeDeviceScreen } from "./device-screen.mjs?v=5";
+import { initializeModuloxEmulator } from "./modulox-emulator.mjs?v=3";
 
 await initializeLanguage();
+const feluccaLink = document.getElementById("open-felucca");
+const feluccaLanguage = new URL(location.href).searchParams.get("lang");
+if (feluccaLanguage) {
+  const destination = new URL(feluccaLink.href);
+  destination.searchParams.set("lang", feluccaLanguage);
+  feluccaLink.href = destination.href;
+}
 
 import { cpuCalibrationFor, estimateResources, validResourceSnapshot, validCpuValue, cpuLimit, internalReserve, KiB, MiB } from "./resources.mjs";
 
@@ -63,6 +72,8 @@ let drag;
 let positions = new Map();
 const waveLibrary = new Map();
 const sampleLibrary = new Map();
+const sequenceLibrary = new Map();
+const sequencesReady = readSequences().then(items=>{for(const item of items)sequenceLibrary.set(item.id,item);}).catch(()=>{});
 const remoteSamples = new Map();
 const samplePreviewCache = new Map();
 const samplePreviewFailures = new Set();
@@ -414,11 +425,12 @@ function renderActions() {
     ? tr("Decimator, Bitcrusher, Compressor et TB-303 demandent le firmware 1.6.0.") : "";
   const modulationEffectsError = draft && port && !deviceCatalog?.modulationEffects && draft.patch.modules.some(node => ["Phaser", "Flanger"].includes(node.type))
     ? tr("Phaser et Flanger demandent le nouveau firmware.") : "";
+  const sequencerError = draft && port && !deviceCatalog?.sequencers && draft.patch.modules.some(node=>sequencerTypes.includes(node.type)) ? "Les séquenceurs demandent le firmware 1.9.0." : "";
   const inputError = draft && port && !deviceCatalog?.audioInput && draft.patch.modules.some(node => node.type === "INPUT")
     ? tr("Le module INPUT demande le nouveau firmware avec entrée audio en direct.") : "";
   const fmError = draft && port && !deviceCatalog?.fm4 && usesFm4(draft.patch)
     ? tr("FM4 et le couplage des Osc demandent le nouveau firmware FM.") : "";
-  $("upload").disabled = !port || !canUpload || Boolean(busy) || Boolean(budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError) ||
+  $("upload").disabled = !port || !canUpload || Boolean(busy) || Boolean(budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || sequencerError || inputError || fmError) ||
     Boolean(draft?.key.startsWith("f") && !catalog.patchManagement);
   $("upload").textContent = draft?.targetFile ? tr("Remplacer sur le Modulox") : tr("Envoyer au Modulox");
   $("delete-patch").hidden = selection?.kind !== "usb";
@@ -437,7 +449,7 @@ function renderActions() {
   $("modules-toggle").disabled = !draft;
   $("parameter-view").inert = Boolean(busy);
   if (screen === "samples") renderSampleDetail();
-  $("upload").title = budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError || (draft?.key.startsWith("f") && !catalog.patchManagement
+  $("upload").title = budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || sequencerError || inputError || fmError || (draft?.key.startsWith("f") && !catalog.patchManagement
     ? tr("Le remplacement d’un patch d’usine nécessite le nouveau firmware.")
     : canUpload ? "" : tr("Connecte un Modulox avec le firmware compatible."));
   $("arrange").hidden = !draft;
@@ -447,7 +459,7 @@ function renderActions() {
     : isModulationSource(cableSource)
     ? tr("Choisis une entrée de modulation bleue. Échap annule le câble.")
     : tr("Choisis une entrée audio. Échap annule le câble."))
-    : budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || inputError || fmError || (draft ? (editorView === "graph" ? tr("Dépose des modules mono ou stéréo. Pan ou Stereo convertissent une source mono.") : "")
+    : budgetError || samplerError || timingError || vaError || stereoError || reverbError || insertError || modulationEffectsError || sequencerError || inputError || fmError || (draft ? (editorView === "graph" ? tr("Dépose des modules mono ou stéréo. Pan ou Stereo convertissent une source mono.") : "")
       : item ? tr("Sélectionne un module pour voir ses paramètres.") : "");
 }
 
@@ -463,7 +475,7 @@ function samplerUnavailable() {
 }
 
 function patchSampleError(patch) {
-  const types = patch.modules.map((node) => node.type).filter((type) => sampleModuleTypes.includes(type));
+  const types = patch.modules.map((node) => node.type).filter((type) => sampleModuleTypes.includes(type)||["Step Seq","MIDI File"].includes(type));
   if (!types.length || !port) return "";
   return samplerUnavailable() || (types.some((type) => !deviceCatalog?.modules.some((module) => module.type === type))
     ? tr("Le Granulizer nécessite le nouveau firmware.") : "");
@@ -485,7 +497,7 @@ function cpuCalibration() {
 function resourceBudget(patch = activeDraft()?.patch ?? current()?.patch ?? { modules: [], connections: [] }) {
   const snapshot = port && Date.now() - resourceReadAt < 10000 ? resourceSnapshot : undefined;
   return estimateResources(patch, catalog, { snapshot, totalBytes: currentFirmware?.psramBytes ?? resourceBoard().psramBytes,
-    samples: new Map([...remoteSamples, ...sampleLibrary]), calibration: cpuCalibration() });
+    samples: new Map([...remoteSamples, ...sampleLibrary]), sequences: sequenceLibrary, calibration: cpuCalibration() });
 }
 function resourceError(patch) { return resourceBudget(patch).errors[0] ?? ""; }
 function bytesLabel(value) { return Math.abs(value) >= MiB ? (value / MiB).toFixed(2) + " Mio" : Math.ceil(value / KiB) + " Kio"; }
@@ -507,6 +519,10 @@ function renderResources() {
   $("resource-cpu-text").dataset.over = String(cpu > cpuLimit || (live?.overBudgetBlocks ?? 0) > 0);
   $("resources-refresh").disabled = !port || !deviceCatalog?.resourceTelemetry || Boolean(busy) || resourceReading;
   if (!$("resources-dialog").open) return;
+  const midiControlFrames = port && resourceSnapshot?.midiControlFrames;
+  $("midi-control-setting").hidden = !midiControlFrames;
+  if (midiControlFrames) $("midi-control-frames").value = String(midiControlFrames);
+  $("midi-control-frames").disabled = Boolean(busy) || resourceReading;
   $("resource-target").value = resourceBoard().id;
   $("resource-target").disabled = Boolean(port);
   $("resource-context").textContent = port ? budget.measured ?
@@ -1011,7 +1027,7 @@ function addModule(type, position) {
   const base = type.toLowerCase().replace(/[^a-z0-9]/g, "");
   let id = base;
   for (let i = 2; used.has(id); i++) id = base + i;
-  patch.modules.push({ id, type });
+  patch.modules.push(type==="Step Seq" ? {id,type,samples:[null,null,null,null],patterns:Array.from({length:4},()=>[0,0,0,0])} : { id, type });
   if (!position) {
     let index = 0;
     do {
@@ -1225,6 +1241,7 @@ function renderInspector() {
 
 function renderNodeControls(details, node, patch, sliders = false) {
   const spec = nodeSpec(patch, catalog, node);
+  const updateSequencer=sequencerTypes.includes(node.type)?renderSequencer(details,node,{samples:new Map([...remoteSamples,...sampleLibrary]),sequences:sequenceLibrary,editable:Boolean(activeDraft()),changed}):undefined;
   if (node.type === "FM4") { renderFm4Controls(details, node, patch, spec, sliders); return; }
   if (node.type === "Arpeggiator") {
     const externalTrigger = patch.routings?.some(([, to, input]) => to === node.id && input === "Trigger");
@@ -1278,6 +1295,7 @@ function renderNodeControls(details, node, patch, sliders = false) {
   if (sampleModuleTypes.includes(node.type)) renderSampleControl(details, node);
   const oscPreview = node.type === "Osc" ? oscillatorWavePreview(node, patch) : null;
   const updatePreview = sliders ? addModulePreview(details, node, spec) : undefined;
+  const refreshPreview=()=>{updatePreview?.();updateSequencer?.();};
   for (const parameter of spec?.parameters ?? []) {
     if (node.type === "Sampler" && parameter.name === "Root") {
       const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
@@ -1297,7 +1315,7 @@ function renderNodeControls(details, node, patch, sliders = false) {
       oscPreview.update();
     } else {
       details.append(parameterControl(node, parameter, patch, "parameters",
-        parameter.name === "PWM" ? oscPreview?.update : updatePreview, sliders));
+        parameter.name === "PWM" ? oscPreview?.update : refreshPreview, sliders));
     }
   }
 }
@@ -1539,7 +1557,7 @@ async function readDevice() {
   const result = await fetchPatches(port);
   const latest = withKeys(result.entries);
   deviceCatalog = result.catalog;
-  currentFirmware = result.catalog?.firmware;
+  currentFirmware = result.firmware;
   resourceSnapshot = undefined; resourceReadAt = 0;
   if (deviceCatalog?.resourceTelemetry) await refreshResources();
   // A connected unit determines the release channel. Never retain the other
@@ -1552,13 +1570,17 @@ async function readDevice() {
   if (currentFirmware?.pendingVerify) {
     $("firmware-message").textContent = tr("Le Modulox vérifie son premier démarrage. Clique sur Vérifier les mises à jour dans quelques secondes.");
   }
+  const catalogWarning = tr("Catalogue des modules indisponible. Les patches restent consultables et la mise à jour USB reste accessible.");
+  if (!deviceCatalog && currentFirmware?.usbUpdate) $("home-message").textContent = catalogWarning;
+  else if ($("home-message").textContent === catalogWarning) $("home-message").textContent = "";
   samplePreviewFailures.clear();
   remoteSamples.clear();
   if (deviceCatalog?.sampleLibrary) {
+    $("status").textContent = tr("Lecture de la liste des samples du Modulox…");
     for (const sample of await fetchSampleLibrary(port)) remoteSamples.set(sample.id, sample);
   }
   const received = pitchCatalog(result.catalog ?? offlineCatalog);
-  const missing = [...sampleModuleTypes, ...timingModuleTypes, ...vaModuleTypes, ...stereoModuleTypes, ...simpleEffectTypes, "TB-303", "FM4", "INPUT"].filter((type) => !moduleSpec(received, type));
+  const missing = [...sampleModuleTypes, ...timingModuleTypes, ...vaModuleTypes, ...stereoModuleTypes, ...simpleEffectTypes, "TB-303", "FM4", "INPUT", ...sequencerTypes].filter((type) => !moduleSpec(received, type));
   catalog = { ...received, modules: [...received.modules, ...missing.map((type) => moduleSpec(offlineCatalog, type))] };
   if (!received.vaExpansion) {
     catalog.modules = catalog.modules.map(spec => spec.type !== "Osc" ? spec : { ...spec, parameters:
@@ -1952,6 +1974,16 @@ $("connect").onclick = () => perform(tr("Connexion USB…"), async () => {
   }
 }, true);
 $("refresh").onclick = () => perform(tr("Téléchargement USB…"), readDevice, true);
+feluccaLink.onclick = event => {
+  if (!port || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  if (busy) return;
+  const destination = event.currentTarget.href;
+  return perform(tr("USB déconnecté"), async () => {
+    await disconnect();
+    location.assign(destination);
+  });
+};
 $("upload").onclick = () => {
   const draft = activeDraft();
   const unavailable = patchSampleError(draft.patch);
@@ -1965,7 +1997,7 @@ $("upload").onclick = () => {
         throw new Error(tr("Le patch d’origine a été supprimé. Sauvegarde-le localement puis recharge-le pour créer un nouveau patch."));
       }
     }
-    await Promise.all([waveLibraryReady, samplesReady]);
+    await Promise.all([waveLibraryReady, samplesReady, sequencesReady]);
     if (deviceCatalog?.resourceTelemetry) {
       await refreshResources();
       if (!resourceSnapshot || Date.now() - resourceReadAt >= 10000) throw new Error("Impossible de vérifier la RAM disponible. Actualise les ressources avant l’envoi.");
@@ -1977,7 +2009,7 @@ $("upload").onclick = () => {
     const id = await uploadPatch(port, draft.key, patchForDevice(patch, catalog),
       catalog.maxBytes, catalog.maxPatches, waveLibrary, (sent, total) => {
         $("status").textContent = tr("Formes d’onde {0}/{1}", sent, total);
-      }, sampleLibrary, sampleProgress, deviceCatalog?.sampleNames);
+      }, sampleLibrary, sampleProgress, deviceCatalog?.sampleNames, sequenceLibrary);
     if (draft.patch.name.trim() === patch.name) draft.patch.name = patch.name;
     draft.lastSent = serialized(patch);
     const file = draft.targetFile ?? draft.key + ".json";
@@ -1993,6 +2025,19 @@ $("upload").onclick = () => {
 };
 $("resources-open").onclick = () => { renderCpuCalibration(); $("cpu-calibration-status").textContent = ""; $("resources-dialog").showModal(); renderResources(); };
 $("resources-close").onclick = () => $("resources-dialog").close();
+$("midi-control-frames").onchange = event => {
+  const frames = Number(event.currentTarget.value), connection = port;
+  return fileOperation("Réglage de la cadence MIDI…", async () => {
+    await resourcePending?.promise;
+    if (!connection || connection !== port) return;
+    try {
+      await setMidiControlFrames(connection, frames);
+      await refreshResources();
+    } catch (error) {
+      resourceReadError = error.message;
+    }
+  });
+};
 $("resources-refresh").onclick = refreshResources;
 $("resource-target").onchange = () => { resourceTarget = $("resource-target").value; renderCpuCalibration(); renderActions(); if (screen === "editor") renderPalette(); };
 $("cpu-calibration-save").onclick = () => {
@@ -2044,12 +2089,13 @@ async function accessPatchFolder(change = false) {
   return patchFolder;
 }
 async function ensurePersonalAssets(patch) {
-  await Promise.all([waveLibraryReady, samplesReady]);
+  await Promise.all([waveLibraryReady, samplesReady, sequencesReady]);
   for (const id of patch.waves ?? []) if (!waveLibrary.has(id)) {
     if (!port) throw new Error(tr("Forme d’onde absente : connecte le Modulox pour la récupérer avant de sauvegarder ({0}).", id));
     const wave = await fetchWave(port, id); await saveWaves([wave]); waveLibrary.set(id, wave);
   }
-  const samples = new Map(patch.modules.filter(n => sampleModuleTypes.includes(n.type) && n.sample).map(n => [n.sample, n.sampleName]));
+  const samples = new Map(patchSamples(patch));
+  for(const [id,name] of patchSequences(patch))if(!sequenceLibrary.has(id)){if(!port)throw new Error("Séquence absente : connecte le Modulox pour la récupérer.");const item=await fetchSequence(port,id,name);await saveSequence(item);sequenceLibrary.set(id,item);}
   for (const [id, name] of samples) if (!sampleLibrary.get(id)?.pcm) {
     if (!port) throw new Error(tr("Sample absent : connecte le Modulox pour le récupérer avant de sauvegarder ({0}).", id));
     const sample = await fetchSample(port, id, name ?? remoteSamples.get(id)?.name);
@@ -2058,10 +2104,11 @@ async function ensurePersonalAssets(patch) {
 }
 async function openPersonalFile(file) {
   const imported = await fileOperation(tr("Ouverture du fichier…"), async () => {
-    await Promise.all([waveLibraryReady, samplesReady]);
-    const result = await readPatchFile(file, { waves: waveLibrary, samples: sampleLibrary });
+    await Promise.all([waveLibraryReady, samplesReady, sequencesReady]);
+    const result = await readPatchFile(file, { waves: waveLibrary, samples: sampleLibrary, sequences: sequenceLibrary });
     // Validate the whole file before touching the current patch or libraries.
     if (result.waves.length) await saveWaves(result.waves);
+    for (const sequence of result.sequences??[]) {await saveSequence(sequence);sequenceLibrary.set(sequence.id,sequence);}
     for (const sample of result.samples) await saveSample(sample);
     for (const wave of result.waves) waveLibrary.set(wave.id, wave);
     for (const sample of result.samples) sampleLibrary.set(sample.id, sample);
@@ -2100,7 +2147,7 @@ $("save-local").onclick = $("save-home").onclick = async () => {
   const filename = await fileOperation(tr("Enregistrement du fichier…"), async () => {
     const directory = await accessPatchFolder();
     await ensurePersonalAssets(patch);
-    const contents = await packPatch(patch, { waves: waveLibrary, samples: sampleLibrary });
+    const contents = await packPatch(patch, { waves: waveLibrary, samples: sampleLibrary, sequences: sequenceLibrary });
     return writePatchFile(directory, contents, patch.name);
   });
   if (filename) $(screen === "editor" ? "hint" : "home-message").textContent = tr("Fichier enregistré dans {0} : {1}", patchFolder.name, filename);
@@ -2110,7 +2157,7 @@ $("export-patch").onclick = $("export-home").onclick = async () => {
   const patch = structuredClone(item.patch);
   await fileOperation(tr("Export du fichier…"), async () => {
     await ensurePersonalAssets(patch);
-    const contents = await packPatch(patch, { waves: waveLibrary, samples: sampleLibrary });
+    const contents = await packPatch(patch, { waves: waveLibrary, samples: sampleLibrary, sequences: sequenceLibrary });
     const url = URL.createObjectURL(new Blob([contents], { type: "application/json" }));
     const link = element("a"); link.href = url;
     link.download = (patch.name.replace(/[<>:"/\\|?*\x00-\x1f]/g, "_") || "patch") + ".modulox.json";
@@ -2163,7 +2210,7 @@ async function showServerPatches() {
         button.textContent = tr("Chargement…");
         const message = element("p", "");
         try {
-          await Promise.all([waveLibraryReady, samplesReady]);
+          await Promise.all([waveLibraryReady, samplesReady, sequencesReady]);
           await loadPresetAssets(item.patch, { waves: waveLibrary, samples: sampleLibrary, saveWaves, saveSample });
           if (createDraft({ patch: item.patch })) $("local-dialog").close();
         } catch (error) { message.textContent = error.message; row.after(message); }
@@ -2216,7 +2263,7 @@ $("factory-upload-all").onclick = () => {
         status.textContent = tr("Envoi annulé.");
         return;
       }
-      await Promise.all([waveLibraryReady, samplesReady]);
+      await Promise.all([waveLibraryReady, samplesReady, sequencesReady]);
       progress.max = items.length; progress.value = 0; progress.hidden = false;
       const result = await uploadFactoryBank(plan, {
         port, catalog: deviceCatalog, signal: controller.signal,
@@ -2410,7 +2457,7 @@ async function reconnectAfterFirmware(previousPort) {
   throw new Error(tr("Le transfert est terminé. Clique sur Connecter en USB pour retrouver le Modulox et vérifier son redémarrage."));
 }
 $("firmware-check").onclick = () => fileOperation(tr("Vérification du firmware…"), async () => {
-  if (port && deviceCatalog?.firmware) { currentFirmware = await fetchFirmwareInfo(port); verifyFirmwareRestart(); }
+  if (port && currentFirmware) { currentFirmware = await fetchFirmwareInfo(port); verifyFirmwareRestart(); }
   firmwareRelease = await fetchFirmwareRelease(fetch, currentFirmware?.model ?? defaultBoard.model); firmwareImage = undefined; firmwareManual = false;
   $("firmware-message").textContent = tr(firmwareRelease.notes ?? "Version disponible vérifiée.");
 });

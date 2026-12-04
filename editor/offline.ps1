@@ -122,6 +122,7 @@ public sealed class ModuloxOfflineServer {
         }
         string filePath = null, mime = "application/octet-stream";
         if (path == "/") { filePath = Path.Combine(root, "dist", "index.html"); mime = "text/html; charset=utf-8"; }
+        else if (path == "/felucca.html") { filePath = Path.Combine(root, "dist", "felucca.html"); mime = "text/html; charset=utf-8"; }
         else if (Regex.IsMatch(path, "^/modulox-(front|boot|boot-still)\\.webp$")) { filePath = Path.Combine(root, "dist", path.Substring(1)); mime = "image/webp"; }
         else if (Regex.IsMatch(path, "^/[a-z][a-z0-9-]*\\.(mjs|css)$")) { filePath = Path.Combine(root, "dist", path.Substring(1)); mime = path.EndsWith(".css") ? "text/css; charset=utf-8" : "text/javascript; charset=utf-8"; }
         else if (path == "/modulox-emulator.wasm" || path == "/modulox-emulator-rom.bin" || path == "/modulox-emulator-licenses.txt") { filePath = Path.Combine(root, "dist", path.Substring(1)); mime = path.EndsWith(".wasm") ? "application/wasm" : path.EndsWith(".txt") ? "text/plain; charset=utf-8" : "application/octet-stream"; }
@@ -132,7 +133,7 @@ public sealed class ModuloxOfflineServer {
         else if (Regex.IsMatch(path, "^/demo-samples/(kick01|kick04|snare02|voice)\\.wav$")) { filePath = Path.Combine(root, "dist", path.Substring(1).Replace('/', Path.DirectorySeparatorChar)); mime = "audio/wav"; }
         else if (Regex.IsMatch(path, "^/locales/(en|es|zh|de|it|pt|ja|ko)\\.json$")) { filePath = Path.Combine(root, "dist", path.Substring(1).Replace('/', Path.DirectorySeparatorChar)); mime = "application/json"; }
         else if (Regex.IsMatch(path, "^/flags/(fr|gb|es|cn|de|it|pt|jp|kr)\\.png$")) { filePath = Path.Combine(root, "dist", path.Substring(1).Replace('/', Path.DirectorySeparatorChar)); mime = "image/png"; }
-        else if (Regex.IsMatch(path, "^/examples/(01-basic|02-triple|INPUT-Reverb|INPUT-Phaser|INPUT-Flanger)\\.json$")) {
+        else if (Regex.IsMatch(path, "^/examples/(01-basic|02-triple|INPUT-Reverb|INPUT-Phaser|INPUT-Flanger|Step-Seq-Demo|MIDI-File-Demo|Euclidean-Demo)\\.json$")) {
             filePath = Path.Combine(root, "dist", "examples", Path.GetFileName(path)); mime = "application/json";
             if (!File.Exists(filePath)) filePath = Path.Combine(root, "..", "firmware", "patches", Path.GetFileName(path));
         }

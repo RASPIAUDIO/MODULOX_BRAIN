@@ -125,6 +125,15 @@ button.danger, button.remove-module { color: #ffadb4; }
   padding: 8px 19px;
   font-weight: 600;
 }
+.main-nav a {
+  display: grid;
+  place-items: center;
+  padding: 8px 15px;
+  color: var(--accent);
+  font-size: .83rem;
+  text-decoration: none;
+}
+.main-nav a:hover { background: #333744; }
 .main-nav button[aria-current="page"], .editor-tabs button[aria-pressed="true"] {
   color: var(--ink);
   box-shadow: inset 0 -2px var(--accent);
@@ -541,3 +550,5 @@ button.remove-module { margin-top: 12px; }
 .cpu-calibration-field input { width: 80px; }
 #cpu-calibration-status { display: block; margin-top: 8px; font-size: .8rem; }
 @media (max-width: 735px) { .resource-strip { padding-inline: 14px; } .resource-target { flex-wrap: wrap; } }
+
+.sequencer-tabs{display:flex;gap:5px;margin:10px 0}.sequencer-tabs button[aria-pressed="true"],.step-cell[aria-pressed="true"]{background:#9c8cff;color:#15131f}.step-grid{display:grid;grid-template-columns:minmax(70px,1fr) repeat(8,minmax(15px,1fr));gap:3px;min-width:235px}.step-grid select{width:100%;min-width:0;font-size:10px}.step-grid .step-cell{padding:0;min-width:0;height:25px;border-radius:3px;font-size:9px}.euclidean-ring{position:relative;width:200px;height:200px;margin:15px auto}.euclidean-ring span{position:absolute;transform:translate(-50%,-50%);display:grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#393d49;font-size:9px}.euclidean-ring .hit{background:#9c8cff;color:#15131f}

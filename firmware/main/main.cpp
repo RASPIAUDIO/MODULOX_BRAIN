@@ -1,5 +1,6 @@
 #include "audio_output.h"
 #include "audio_input_stream.h"
+#include "sequence_store.h"
 #include "controls.h"
 #include "patch_store.h"
 #include "patch_usb.h"
@@ -30,8 +31,8 @@
 #include "freertos/queue.h"
 #include "tinyusb.h"
 #include "tusb.h"
-#ifdef MODULOX_USB_DIAGNOSTICS
 #include "nvs_flash.h"
+#ifdef MODULOX_USB_DIAGNOSTICS
 #include "soc/rtc_cntl_reg.h"
 #include "soc/usb_serial_jtag_reg.h"
 #include "soc/usb_wrap_reg.h"
@@ -49,6 +50,13 @@ constexpr uint32_t cycles_per_tenth_percent =
     CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1'000'000ULL * load_window_blocks * block_frames /
     (1000 * SynthVoice::sample_rate);
 std::atomic<unsigned> audio_load_tenths{0}, audio_peak_tenths{0}, audio_overruns{0};
+constexpr std::array audio_cycle_stages{
+    &SynthVoice::RenderCycles::timing, &SynthVoice::RenderCycles::sampler,
+    &SynthVoice::RenderCycles::oscillators, &SynthVoice::RenderCycles::mix,
+    &SynthVoice::RenderCycles::output, &SynthVoice::RenderCycles::direct_pcm};
+constexpr std::array audio_cycle_labels{"timing", "sampler", "oscillators", "mixAndSharedEffects", "output", "directSamplerAndOutput"};
+std::array<std::atomic<unsigned>, audio_cycle_stages.size()> audio_cycle_averages{};
+std::atomic<unsigned> audio_profile_blocks{0};
 std::atomic<bool> audio_load_valid{false};
 std::atomic<bool> input_overflow{false};
 PatchSettings settings;
@@ -63,6 +71,7 @@ WaveKey library_key{};
 std::array<char, 32> library_name{};
 unsigned library_revision = 0;
 std::array<SampleData, sample_slots.size()> active_samples;
+SequenceData active_sequence;
 decltype(PreparedPatch::samples) active_sample_keys;
 decltype(PreparedPatch::sample_names) active_sample_names;
 std::recursive_mutex wave_mutex;
@@ -75,8 +84,7 @@ MidiLearnMap midi_learn;
 
 constexpr char tag[] = "modulox";
 constexpr unsigned queue_capacity = 32;
-// One display request may be pending, without reducing the 32 MIDI/control slots.
-constexpr unsigned command_queue_capacity = queue_capacity + 1;
+constexpr unsigned command_queue_capacity = queue_capacity;
 constexpr unsigned usb_interface_count = 4;
 constexpr unsigned usb_config_length = TUD_CONFIG_DESC_LEN + TUD_MIDI_DESC_LEN + TUD_CDC_DESC_LEN;
 
@@ -90,7 +98,7 @@ const char* usb_strings[] = {
     language, "Modulox", "Modulox Sine", "", "Modulox Sine MIDI", "Modulox Patches",
 };
 
-enum class MidiAction : uint8_t { note_on, note_off, all_notes_off, all_sound_off, disconnect, pause, pause_wave, resume, play_sample, filter_response };
+enum class MidiAction : uint8_t { note_on, note_off, all_notes_off, all_sound_off, disconnect, pause, pause_wave, resume, play_sample };
 enum MidiSource : uint8_t { usb, physical };
 
 struct MidiEvent {
@@ -105,19 +113,46 @@ struct MidiEvent {
 
 QueueHandle_t midi_events;
 QueueHandle_t clock_events;
+std::atomic<bool> midi_pending{false}, clock_pending{false}, urgent_midi_pending{false};
+constexpr unsigned short_midi_block = block_frames;
+constexpr unsigned long_midi_block = 4 * block_frames;
+std::atomic<unsigned> midi_control_frames{long_midi_block};
+constexpr char audio_settings_namespace[] = "audio";
+constexpr char midi_control_key[] = "midi_frames";
+
+// Publish after sending, so the audio core can skip the FreeRTOS queue lock on empty blocks.
+void post_midi_event(const MidiEvent& event, TickType_t wait)
+{
+    if (xQueueSend(midi_events, &event, wait) != pdTRUE) return;
+    midi_pending.store(true, std::memory_order_release);
+    switch (event.action) {
+        case MidiAction::pause: case MidiAction::pause_wave: case MidiAction::resume:
+        case MidiAction::disconnect: case MidiAction::all_sound_off:
+            urgent_midi_pending.store(true, std::memory_order_release);
+            break;
+        default: break;
+    }
+}
+
+bool take_pending(std::atomic<bool>& pending)
+{
+    return pending.load(std::memory_order_relaxed) && pending.exchange(false, std::memory_order_acq_rel);
+}
 
 void IRAM_ATTR sync_edge(void*)
 {
     const ClockEvent event{static_cast<uint64_t>(esp_timer_get_time()), 3, 0xf8};
     BaseType_t awakened = pdFALSE;
-    xQueueSendFromISR(clock_events, &event, &awakened);
+    if (xQueueSendFromISR(clock_events, &event, &awakened) == pdTRUE)
+        clock_pending.store(true, std::memory_order_release);
     if (awakened) portYIELD_FROM_ISR();
 }
 
 void enqueue_clock(uint8_t source, uint8_t status, uint16_t position = 0)
 {
     const ClockEvent event{static_cast<uint64_t>(esp_timer_get_time()), source, status, position};
-    xQueueSend(clock_events, &event, 0);
+    if (xQueueSend(clock_events, &event, 0) == pdTRUE)
+        clock_pending.store(true, std::memory_order_release);
 }
 
 const std::array<ModuleParameters, max_patch_modules>& patch_modules()
@@ -139,7 +174,8 @@ const std::array<ModuleParameters, max_patch_modules>& patch_modules()
           voice.chorus_controls(), voice.rotary_controls(), {"Stereo", {}}, {"Mono", {}},
           voice.stereo_mix_controls(),
           voice.fm4_controls(), voice.reverb_controls(),
-          voice.decimator_controls(), voice.bitcrusher_controls(), voice.compressor_controls(), voice.tb303_controls(), voice.input_controls(), voice.phaser_controls(), voice.flanger_controls(),
+          voice.decimator_controls(), voice.bitcrusher_controls(), voice.compressor_controls(), voice.tb303_controls(), voice.input_controls(), voice.phaser_controls(), voice.flanger_controls(), voice.midi_file_controls(), voice.step_seq_controls(), voice.euclidean_controls(),
+          voice.sampler_controls(3),
     };
     return modules;
 }
@@ -160,7 +196,7 @@ using LoadedSamples = std::array<SampleData, sample_slots.size()>;
 bool stage_samples(const PreparedPatch& patch, LoadedSamples& data)
 {
     for (unsigned i = 0; i < sample_slots.size(); ++i) {
-        if (!patch.plan.has(sample_slots[i])) continue;
+        if (!patch.plan.has(sample_slots[i]) || !patch.samples[i][0]) continue;
         bool shared = false;
         for (unsigned other = 0; other < i; ++other) shared |= patch.samples[other] == patch.samples[i];
         if (!shared && !sample_store.load(patch.samples[i].data(), data[i])) return false;
@@ -191,7 +227,7 @@ void install_samples(const PreparedPatch& patch, LoadedSamples&& data)
     active_sample_keys = {};
     active_sample_names = {};
     for (unsigned i = 0; i < sample_slots.size(); ++i) {
-        if (!patch.plan.has(sample_slots[i])) continue;
+        if (!patch.plan.has(sample_slots[i]) || !patch.samples[i][0]) continue;
         active_sample_keys[i] = patch.samples[i];
         active_sample_names[i] = patch.sample_names[i];
         if (!sample_store.read_name(active_sample_keys[i].data(), active_sample_names[i]) &&
@@ -235,19 +271,20 @@ void apply_values(const PreparedPatch& patch)
     }
     active_revision = patch.revision;
     midi_learn = patch.learn;
+    voice.steps().set_patterns(patch.patterns);
 }
 
 void pause_audio(MidiAction action = MidiAction::pause)
 {
     const MidiEvent pause{action, 0, 0, 0, xTaskGetCurrentTaskHandle()};
-    xQueueSend(midi_events, &pause, portMAX_DELAY);
+    post_midi_event(pause, portMAX_DELAY);
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
 void resume_audio(const AudioPlan* plan = nullptr)
 {
     const MidiEvent resume{MidiAction::resume, 0, 0, 0, xTaskGetCurrentTaskHandle(), plan};
-    xQueueSend(midi_events, &resume, portMAX_DELAY);
+    post_midi_event(resume, portMAX_DELAY);
     ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
 }
 
@@ -296,7 +333,7 @@ bool step_sample(unsigned index, int direction)
 void play_sample(unsigned index)
 {
     const MidiEvent event{MidiAction::play_sample, 0, static_cast<uint8_t>(index), 0};
-    xQueueSend(midi_events, &event, 0);
+    post_midi_event(event, 0);
 }
 
 bool preview_sample(unsigned index, std::span<char, 32> name, std::span<uint8_t> points, int height)
@@ -544,7 +581,7 @@ bool prune_waves()
 int save_patch(unsigned index)
 {
     if (recording.busy() || firmware_update_active()) return PatchStore::storage;
-    return patches.save_live(index, active_revision, patch_modules(), midi_learn, active_sample_keys, active_sample_names);
+    return patches.save_live(index, active_revision, patch_modules(), midi_learn, active_sample_keys, active_sample_names, voice.steps().patterns());
 }
 
 ModuleMask load_patch(unsigned index)
@@ -554,14 +591,15 @@ ModuleMask load_patch(unsigned index)
     record_patch_load(index, PatchLoadStage::read);
     const std::unique_ptr<PreparedPatch> patch(new (std::nothrow) PreparedPatch);
     LoadedSamples samples;
+    SequenceData sequence;
     if (!patch || !patches.prepare(index, patch_modules(), *patch)) {
         record_patch_load(index, PatchLoadStage::idle);
         return 0;
     }
     record_patch_load(index, PatchLoadStage::waveform);
-    const bool loading_samples = patch->plan.samplers != 0 || patch->plan.has(granulizer);
+    const bool loading_samples = patch->plan.samplers != 0 || patch->plan.has(granulizer) || patch->plan.has(step_seq) || patch->plan.has(midi_file);
     if (loading_samples) pause_audio();
-    if (!stage_patch_waves(*patch) || !stage_samples(*patch, samples)) {
+    if (!stage_patch_waves(*patch) || !stage_samples(*patch, samples) || (patch->plan.has(midi_file) && !sequence_store().load(patch->sequence.data(), sequence))) {
         if (loading_samples) resume_audio();
         record_patch_load(index, PatchLoadStage::idle);
         return 0;
@@ -577,6 +615,7 @@ ModuleMask load_patch(unsigned index)
     record_patch_load(index, PatchLoadStage::apply);
     apply_values(*patch);
     install_samples(*patch, std::move(samples));
+    active_sequence = std::move(sequence); voice.set_sequence(active_sequence.view());
     record_patch_load(index, PatchLoadStage::resume);
     resume_audio(&patch->plan);
     record_patch_load(index, PatchLoadStage::idle);
@@ -605,9 +644,14 @@ void audio_task(void* startup_task)
     };
     uint64_t busy_cycles = 0;
     unsigned measured_blocks = 0, active_blocks = 0, peak_cycles = 0, overruns = 0;
+    SynthVoice::RenderCycles cycle_sums;
+    unsigned profiled_blocks = 0;
     bool paused = false;
     bool patch_loading = false;
     bool updating = false;
+    unsigned current_control_frames = midi_control_frames.load(std::memory_order_relaxed);
+    unsigned frames_until_control = 0;
+    bool cadence_changed = false;
     xTaskNotifyGive(static_cast<TaskHandle_t>(startup_task));
 
     for (;;) {
@@ -616,21 +660,36 @@ void audio_task(void* startup_task)
         }
         updating = firmware_update_active();
         const uint32_t start_cycles = esp_cpu_get_cycle_count();
+        const unsigned control_frames = midi_control_frames.load(std::memory_order_relaxed);
+        if (control_frames != current_control_frames) {
+            current_control_frames = control_frames;
+            frames_until_control = 0;
+            cadence_changed = true;
+        }
+        const bool control_due = frames_until_control == 0;
+        if (control_due) frames_until_control = current_control_frames;
+        frames_until_control -= block_frames;
         ClockEvent clock_event{};
-        for (unsigned count = 0; count < 64 && xQueueReceive(clock_events, &clock_event, 0) == pdTRUE; ++count) {
+        const bool drain_clock = control_due && take_pending(clock_pending);
+        for (unsigned count = 0; drain_clock && count < 64 && xQueueReceive(clock_events, &clock_event, 0) == pdTRUE; ++count) {
+            if (count + 1 == 64) clock_pending.store(true, std::memory_order_release);
             if (!patch_loading && !recording.busy() && !updating) voice.receive_clock(clock_event);
         }
         MidiEvent event{};
+        const bool urgent = take_pending(urgent_midi_pending);
+        const bool drain_midi = (control_due || urgent) && take_pending(midi_pending);
         for (unsigned count = 0;
-             count < command_queue_capacity && xQueueReceive(midi_events, &event, 0) == pdTRUE;
+             drain_midi && count < command_queue_capacity && xQueueReceive(midi_events, &event, 0) == pdTRUE;
              ++count) {
-            if (event.action == MidiAction::filter_response) {
-                voice.publish_filter_response();
-                continue;
+            if (count + 1 == command_queue_capacity) {
+                midi_pending.store(true, std::memory_order_release);
+                if (urgent) urgent_midi_pending.store(true, std::memory_order_release);
             }
             if (event.action == MidiAction::pause || event.action == MidiAction::pause_wave) {
                 paused = true;
                 patch_loading = event.action == MidiAction::pause;
+                midi_pending.store(true, std::memory_order_release);
+                urgent_midi_pending.store(true, std::memory_order_release);
                 xTaskNotifyGive(event.reply);
                 break;
             }
@@ -671,7 +730,6 @@ void audio_task(void* startup_task)
                 case MidiAction::pause:
                 case MidiAction::pause_wave:
                 case MidiAction::resume:
-                case MidiAction::filter_response:
                     break;
             }
         }
@@ -727,8 +785,14 @@ void audio_task(void* startup_task)
                 // Empty nonblocking reads do not restart RX or replay old data.
                 if (input_stream.failed()) select_input(InputMode::off);
             }
-            voice.set_time(esp_timer_get_time());
-            voice.render(stereo, input);
+            voice.publish_filter_response();
+            if (voice.needs_wall_time()) voice.set_time(esp_timer_get_time());
+            if ((measured_blocks & 15u) == 0) {
+                voice.render(stereo, input, &cycle_sums);
+                ++profiled_blocks;
+            } else {
+                voice.render(stereo, input);
+            }
         }
         if (!paused && !recording.busy() && !updating) {
             const unsigned elapsed = uint32_t(esp_cpu_get_cycle_count() - start_cycles);
@@ -743,7 +807,14 @@ void audio_task(void* startup_task)
             audio_peak_tenths.store(std::min(uint64_t{9999}, uint64_t{peak_cycles} * 1000 * SynthVoice::sample_rate /
                 (CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ * 1'000'000ULL * block_frames)), std::memory_order_relaxed);
             audio_overruns.store(overruns, std::memory_order_relaxed);
-            audio_load_valid.store(active_blocks == measured_blocks, std::memory_order_relaxed);
+            audio_load_valid.store(active_blocks == measured_blocks && !cadence_changed, std::memory_order_relaxed);
+            cadence_changed = false;
+            for (unsigned i = 0; i < audio_cycle_stages.size(); ++i)
+                audio_cycle_averages[i].store(profiled_blocks ? cycle_sums.*audio_cycle_stages[i] / profiled_blocks : 0,
+                                              std::memory_order_relaxed);
+            audio_profile_blocks.store(profiled_blocks, std::memory_order_relaxed);
+            cycle_sums = {};
+            profiled_blocks = 0;
             busy_cycles = 0; peak_cycles = overruns = active_blocks = 0;
             measured_blocks = 0;
         }
@@ -781,7 +852,7 @@ void enqueue_midi(uint8_t status_byte, uint8_t data1, uint8_t data2, MidiSource 
 
     // A full queue can wait on the MIDI core. The audio core never waits for MIDI.
     const MidiEvent event{action, channel, data1, data2, nullptr, nullptr, source};
-    xQueueSend(midi_events, &event, portMAX_DELAY);
+    post_midi_event(event, portMAX_DELAY);
 }
 
 struct SerialMidi {
@@ -894,7 +965,7 @@ void usb_midi_task(void*)
         const bool mounted = tud_mounted();
         if (was_mounted && !mounted) {
             const MidiEvent event{MidiAction::disconnect, 0, 0, 0};
-            xQueueSend(midi_events, &event, portMAX_DELAY);
+            post_midi_event(event, portMAX_DELAY);
         }
         was_mounted = mounted;
 
@@ -924,6 +995,65 @@ void usb_midi_task(void*)
 
 }  // namespace
 
+bool audio_memory_benchmark(cJSON* object)
+{
+    constexpr unsigned frames = 8192;
+    constexpr unsigned bytes = frames * sizeof(int16_t);
+    constexpr unsigned variants[] = {MALLOC_CAP_INTERNAL, MALLOC_CAP_SPIRAM};
+    constexpr const char* labels[] = {"sramCyclesPerBlock", "psramCyclesPerBlock"};
+    const auto release = [](int16_t* ptr) { heap_caps_free(ptr); };
+    using Buffer = std::unique_ptr<int16_t, decltype(release)>;
+    Buffer pcm[] = {
+        {static_cast<int16_t*>(heap_caps_malloc(bytes, variants[0] | MALLOC_CAP_8BIT)), release},
+        {static_cast<int16_t*>(heap_caps_malloc(bytes, variants[1] | MALLOC_CAP_8BIT)), release},
+    };
+    if (!pcm[0] || !pcm[1]) return false;
+    for (unsigned i = 0; i < frames; ++i)
+        pcm[0].get()[i] = pcm[1].get()[i] = int(i % 2048) - 1024;
+    Sampler source;
+    int16_t output[2 * block_frames];
+    float checksum = 0;
+    std::array<unsigned, 5> cycles[2];
+    for (unsigned trial = 0; trial < cycles[0].size(); ++trial) {
+        for (unsigned index = 0; index < 2; ++index) {
+            const unsigned at = (index + trial) % 2;
+            source.set_data({pcm[at].get(), frames});
+            Sampler::Voice player;
+            player.preview(source);
+            const auto start = esp_cpu_get_cycle_count();
+            for (unsigned offset = 0; offset < frames; offset += block_frames) {
+                player.render_stereo(output, block_frames, source.samples(), 8192.f);
+                checksum += output[offset % 31];
+            }
+            cycles[at][trial] = (esp_cpu_get_cycle_count() - start) / (frames / block_frames);
+        }
+    }
+    if (!cJSON_AddNumberToObject(object, "core", xPortGetCoreID()) ||
+        !cJSON_AddNumberToObject(object, "frames", frames) ||
+        !cJSON_AddNumberToObject(object, "checksum", checksum)) return false;
+    for (unsigned i = 0; i < 2; ++i) {
+        std::sort(cycles[i].begin(), cycles[i].end());
+        if (!cJSON_AddNumberToObject(object, labels[i], cycles[i][cycles[i].size() / 2])) return false;
+    }
+    return true;
+}
+
+bool set_midi_control_frames(unsigned frames)
+{
+    if (frames != short_midi_block && frames != long_midi_block) return false;
+    if (frames == midi_control_frames.load(std::memory_order_relaxed)) return true;
+
+    nvs_handle_t handle;
+    if (nvs_open(audio_settings_namespace, NVS_READWRITE, &handle) != ESP_OK) return false;
+    const bool saved = nvs_set_u8(handle, midi_control_key, frames) == ESP_OK && nvs_commit(handle) == ESP_OK;
+    nvs_close(handle);
+    if (!saved) return false;
+
+    audio_load_valid.store(false, std::memory_order_relaxed);
+    midi_control_frames.store(frames, std::memory_order_relaxed);
+    return true;
+}
+
 bool resource_info(cJSON* object)
 {
     const std::lock_guard guard(wave_mutex);
@@ -933,6 +1063,12 @@ bool resource_info(cJSON* object)
     if (!allocated) return false;
     for (const int slot : {delay, chorus, rotary, reverb, flanger})
         if (!cJSON_AddNumberToObject(allocated, patch_module_types[slot], voice.effect_allocated_bytes(slot))) return false;
+    auto* profile = cJSON_AddObjectToObject(object, "audioCyclesPerBlock");
+    if (!profile || !cJSON_AddNumberToObject(profile, "sampledBlocks", audio_profile_blocks.load(std::memory_order_relaxed)))
+        return false;
+    for (unsigned i = 0; i < audio_cycle_stages.size(); ++i)
+        if (!cJSON_AddNumberToObject(profile, audio_cycle_labels[i], audio_cycle_averages[i].load(std::memory_order_relaxed)))
+            return false;
     return cJSON_AddNumberToObject(object, "version", 1) &&
         cJSON_AddNumberToObject(object, "timestampMs", esp_timer_get_time() / 1000) &&
         cJSON_AddNumberToObject(object, "psramTotal", heap_caps_get_total_size(external)) &&
@@ -942,12 +1078,21 @@ bool resource_info(cJSON* object)
         cJSON_AddNumberToObject(object, "internalLargest", heap_caps_get_largest_free_block(internal)) &&
         cJSON_AddNumberToObject(object, "cpuAverage", audio_load_tenths.load(std::memory_order_relaxed) * 0.1) &&
         cJSON_AddNumberToObject(object, "cpuPeak", audio_peak_tenths.load(std::memory_order_relaxed) * 0.1) &&
+        cJSON_AddNumberToObject(object, "midiControlFrames", midi_control_frames.load(std::memory_order_relaxed)) &&
         cJSON_AddNumberToObject(object, "overBudgetBlocks", audio_overruns.load(std::memory_order_relaxed)) &&
         cJSON_AddBoolToObject(object, "cpuValid", audio_load_valid.load(std::memory_order_relaxed) && !recording.busy() && !firmware_update_active());
 }
 
 extern "C" void app_main()
 {
+    nvs_handle_t audio_preferences;
+    if (nvs_flash_init() == ESP_OK && nvs_open(audio_settings_namespace, NVS_READONLY, &audio_preferences) == ESP_OK) {
+        uint8_t frames = 0;
+        if (nvs_get_u8(audio_preferences, midi_control_key, &frames) == ESP_OK &&
+            (frames == short_midi_block || frames == long_midi_block))
+            midi_control_frames.store(frames, std::memory_order_relaxed);
+        nvs_close(audio_preferences);
+    }
     firmware_boot_begin();
     start_runtime_diagnostics();
     voice.prepare();
@@ -960,10 +1105,12 @@ extern "C" void app_main()
     {
         const std::unique_ptr<PreparedPatch> initial(new (std::nothrow) PreparedPatch);
         LoadedSamples samples;
+        SequenceData sequence;
         if (initial && patches.prepare(0, patch_modules(), *initial) && stage_patch_waves(*initial) &&
-            stage_samples(*initial, samples) && voice.prepare_patch(initial->plan)) {
+            stage_samples(*initial, samples) && (!initial->plan.has(midi_file) || sequence_store().load(initial->sequence.data(), sequence)) && voice.prepare_patch(initial->plan)) {
             apply_values(*initial);
             install_samples(*initial, std::move(samples));
+            active_sequence = std::move(sequence); voice.set_sequence(active_sequence.view());
             voice.select_plan(initial->plan);
             initial_patch = 0;
             module_mask = initial->plan.modules & ~(module_bit(midi) | module_bit(stereo_join) | module_bit(mono_down));
@@ -995,14 +1142,13 @@ extern "C" void app_main()
                     [] { return recording.state(); }, delete_library_sample},
                    {[] { return voice.base_filter_response(); },
                     [](Filter::Response& response) { return voice.read_filter_response(response); },
-                    [] {
-                        if (!voice.request_filter_response()) return;
-                        const MidiEvent event{MidiAction::filter_response, 0, 0, 0};
-                        if (xQueueSend(midi_events, &event, 0) != pdTRUE) voice.cancel_filter_response();
-                    }}, midi_learn,
+                    [] { voice.request_filter_response(); }}, midi_learn,
                    initial_patch, module_mask);
     firmware_boot_ready(firmware_controls_ready);
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(usb_midi_task, "usb_midi", 6144, nullptr, 6, nullptr, 0)
                     == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
+
+StepSequencer& step_sequencer() { return voice.steps(); }
+EuclideanSequencer& euclidean_sequencer() { return voice.euclid(); }

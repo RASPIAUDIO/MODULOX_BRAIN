@@ -41,6 +41,8 @@ struct MidiLearnMap {
 
 struct PreparedPatch {
     AudioPlan plan;
+    WaveKey sequence{};
+    std::array<uint8_t,16> patterns{};
     ParameterRows<int, max_patch_modules> values{};
     std::array<int, patch_setting_count> settings{};
     uint32_t revision = 0;
@@ -67,7 +69,8 @@ public:
     bool remove(const char* filename);
     int save_live(unsigned index, uint32_t& revision, Modules modules, const MidiLearnMap& learn,
                   const decltype(PreparedPatch::samples)& samples,
-                  const decltype(PreparedPatch::sample_names)& sample_names);
+                  const decltype(PreparedPatch::sample_names)& sample_names,
+                  const std::array<uint8_t,16>& patterns = {});
     bool referenced_waves(std::vector<WaveKey>& keys) const;
     bool sample_referenced(const char* key, bool& used) const;
     ModuleParameters settings() const { return settings_; }

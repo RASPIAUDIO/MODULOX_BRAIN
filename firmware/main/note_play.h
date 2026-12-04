@@ -18,6 +18,7 @@ public:
     float value() const { return current_; }
     float advance(unsigned frames)
     {
+        if (!remaining_) return current_;
         const unsigned count = std::min(frames, remaining_);
         current_ += step_ * count;
         remaining_ -= count;

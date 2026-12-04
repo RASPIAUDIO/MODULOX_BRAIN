@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Modulox · Éditeur de patches</title>
-  <link rel="stylesheet" href="./style.css?v=29">
+  <link rel="stylesheet" href="./style.css?v=seq1-30">
 </head>
 <body>
   <header class="bar">
@@ -15,6 +15,7 @@
       <button id="nav-waveforms">Waveforms</button>
       <button id="nav-samples">Samples</button>
       <button id="nav-device">Écran du Modulox</button>
+      <a id="open-felucca" href="./felucca.html">Felucca sur Modulox</a>
     </nav>
     <div class="usb">
       <span id="status" role="status">USB déconnecté</span>
@@ -334,6 +335,9 @@
   <dialog id="resources-dialog" aria-labelledby="resources-title">
     <div class="resource-heading"><h2 id="resources-title">RAM & CPU</h2><button id="resources-close" aria-label="Fermer les ressources">Fermer</button></div>
     <label class="resource-target">Modulox cible <select id="resource-target" aria-label="Modulox cible"><option value="s3-16m8m">Ancienne génération · 8 Mio RAM</option><option value="s3-32m16m">Nouvelle génération · 16 Mio RAM</option></select></label>
+    <label class="resource-target" id="midi-control-setting" hidden>Cadence MIDI et horloge externe
+      <select id="midi-control-frames"><option value="32">32 échantillons · 0,73 ms</option><option value="128">128 échantillons · 2,90 ms</option></select>
+    </label>
     <p id="resource-context"></p><p id="resource-memory-detail"></p><p id="resource-warning" role="status"></p>
     <table class="resource-table"><thead><tr><th>Module / sample</th><th>RAM à allouer</th><th>Marge</th><th>CPU estimé</th></tr></thead><tbody id="resource-rows"></tbody></table>
     <p class="resource-note">Les patches sauvegardés occupent la flash. Cette jauge concerne le chargement du patch actif, les samples uniques et les buffers d’effets. Les anciens samples restent en RAM pendant le chargement des nouveaux. Réserve : 256 Kio, plus 1 Kio par module et 10 % sur les nouveaux buffers.</p>
@@ -361,6 +365,6 @@
       <div class="piano-scroll"><div class="midi-piano" id="midi-piano" role="group" aria-label="Touches du piano"></div></div>
     </div>
   </details>
-  <script type="module" src="./app.mjs?v=33"></script>
+  <script type="module" src="./app.mjs?v=39"></script>
 </body>
 </html>

@@ -1,3 +1,4 @@
+import { patchSamples, maxSequenceBytes } from "./sequencers.mjs";
 import { sharedAudioNodes } from "./patch.mjs";
 
 export const KiB = 1024, MiB = 1024 * KiB;
@@ -8,7 +9,7 @@ export const effectMemory = {
   Flanger: { bytes: 4096, largest: 4096 },
   Rotary: { bytes: 2048, largest: 2048 }, Reverb: { bytes: 99792, largest: 99792 },
 };
-const globalControls = new Set(["LFO", "MIDI", "Clock", "Arpeggiator"]);
+const globalControls = new Set(["LFO", "MIDI", "Clock", "Arpeggiator", "MIDI File", "Euclidean"]);
 export const validCpuValue = value => typeof value === "number" && Number.isFinite(value) && value >= 0 && value <= 100;
 
 // User measurements, scoped to the tested hardware and firmware. These are
@@ -50,6 +51,7 @@ export function validResourceSnapshot(value) {
     value.psramFree <= value.psramTotal && value.psramLargest <= value.psramFree &&
     value.internalLargest <= value.internalFree && typeof value.cpuValid === "boolean" &&
     [value.cpuAverage, value.cpuPeak].every(v => Number.isFinite(v) && v >= 0 && v <= 1000) &&
+    (value.midiControlFrames === undefined || [32, 128].includes(value.midiControlFrames)) &&
     Number.isSafeInteger(value.overBudgetBlocks) && value.overBudgetBlocks >= 0 &&
     Object.entries(value.allocatedEffects ?? {}).every(([type, bytes]) => effectMemory[type] &&
       Number.isSafeInteger(bytes) && bytes >= 0 && bytes <= effectMemory[type].bytes);
@@ -58,7 +60,7 @@ export function validResourceSnapshot(value) {
 // New sample buffers coexist with the previous patch during preparation.
 // Free heap already accounts for that patch, preview/recording and retained effects.
 export function estimateResources(patch, catalog, { totalBytes = 8 * MiB, snapshot,
-  samples = new Map(), calibration = {} } = {}) {
+  samples = new Map(), sequences = new Map(), calibration = {} } = {}) {
   const measured = validResourceSnapshot(snapshot);
   const specs = new Map(catalog.modules.map(spec => [spec.type, spec]));
   const shared = sharedAudioNodes(patch, catalog);
@@ -86,6 +88,13 @@ export function estimateResources(patch, catalog, { totalBytes = 8 * MiB, snapsh
       if (!sampleIds.has(id)) { sampleIds.add(id); bytes += estimate; sampleBytes += estimate; allocation = estimate; }
     }
     // Module state and oscillator cycles are preallocated in internal SRAM.
+    if(node.type==="Step Seq")for(const [id] of patchSamples({modules:[node]})) {
+      const sample=samples.get(id),size=sample?.pcm?.byteLength??sample?.bytes,known=Number.isSafeInteger(size)&&size>0;
+      if(!known){unknownSamples.add(id);sizeKnown=false;}
+      const estimate=known?size:catalog.maxSampleBytes??MiB;
+      if(!sampleIds.has(id)){sampleIds.add(id);bytes+=estimate;sampleBytes+=estimate;allocation=Math.max(allocation,estimate);}
+    }
+    if(node.type==="MIDI File"&&node.sequence){bytes=sequences.get(node.sequence)?.data?.byteLength??maxSequenceBytes;allocation=bytes;}
     // Budget 1 KiB per instance plus 10% on new dynamic buffers as safety margin.
     const safety = KiB + Math.ceil(bytes * 0.1);
     extra += bytes; margin += safety; largest = Math.max(largest, allocation ? allocation + Math.ceil(allocation * 0.1) : 0);

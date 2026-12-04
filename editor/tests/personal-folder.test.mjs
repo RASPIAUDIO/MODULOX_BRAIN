@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import vm from "node:vm";
 import { readFile } from "node:fs/promises";
 import { packPatch, readPatchFile, writePatchFile, unpackPatch } from "../dist/patch-files.mjs";
+import { patchSamples, patchSequences } from "../dist/sequencers.mjs";
 import { sampleModuleTypes } from "../dist/patch.mjs";
 import { tr } from "../dist/i18n.mjs";
 
@@ -21,6 +22,7 @@ const context = { $, element, tr, busy: "", renderActions() {}, showError(messag
   deviceScreen: { async idle() {} },
   window: { async showDirectoryPicker(options) { assert.equal(options.mode, "readwrite"); picks++; return directory; } },
   folderReady: Promise.resolve(), folderPreference: async handle => { assert.equal(handle, directory); remembered++; },
+  patchSamples, patchSequences, sequencesReady: Promise.resolve(), sequenceLibrary:new Map(), saveSequence:async()=>{},
   patchFolder: undefined, packPatch, readPatchFile, writePatchFile, sampleModuleTypes,
   waveLibraryReady: Promise.resolve(), samplesReady: Promise.resolve(), waveLibrary: new Map(), sampleLibrary: new Map(),
   saveWaves: async () => {}, saveSample: async () => {},

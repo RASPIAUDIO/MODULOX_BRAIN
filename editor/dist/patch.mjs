@@ -1,5 +1,6 @@
 import { tr } from "./i18n.mjs";
 import { builtinWaves, maxPatchWaves } from "./waves.mjs";
+import { sequencerSpecs, sequencerTypes } from "./sequencers.mjs";
 import { maxSampleBytes } from "./samples.mjs";
 
 export const sampleModuleTypes = ["Sampler", "Granulizer"];
@@ -17,7 +18,7 @@ export const moduleCategories = [
   { id: "effects", label: "Effects", types: ["Filter", "TB-303", "Disto", "Decimator", "Bitcrusher", "Compressor", "Ring Mod", "Wavefolder"] },
   { id: "time", label: "Time effects", types: ["Delay", "Reverb", "Chorus", "Rotary", "Phaser", "Flanger"] },
   { id: "modulation", label: "Modulation", types: ["ADSR", "Env", "LFO", "S&H", "Random", "Gain/Offset", "Slew"] },
-  { id: "midi", label: "MIDI & Clock", types: ["MIDI", "Clock", "Arpeggiator"] },
+  { id: "midi", label: "MIDI & Clock", types: ["MIDI", "Clock", "Arpeggiator", "MIDI File", "Step Seq", "Euclidean"] },
   { id: "routing", label: "Routing", types: ["Mix", "VCA", "Pan", "Stereo", "Mono", "Stereo Mix"] },
 ];
 export function modulePaletteGroups(catalog) {
@@ -59,6 +60,8 @@ export const offlineCatalog = {
   tb303: true,
   audioInput: true,
   modulationEffects: true,
+  sequencers: true,
+  maxSequenceBytes: 65536,
   output: { inputChannels: 2, modulationInputs: ["Pitch", "Level"] },
   settings: { parameters: [
     { name: "Voices", min: 1, max: 8, initial: 1 },
@@ -76,6 +79,7 @@ export const offlineCatalog = {
     { name: "Retrigger", min: 0, max: 1, initial: 0, choices: ["Off", "On"] },
   ] },
   modules: [
+    ...sequencerSpecs,
     { type: "INPUT", limit: 1, inputs: 0, inputChannels: 0, outputChannels: 1, sharedSource: true,
       parameters: [{ name: "Level", min: 0, max: 100, initial: 100, unit: "%" }] },
     { type: "Osc", limit: 3, inputs: 0, modulationInputs: ["Pitch", "Level", "PWM", "FM"],
@@ -88,6 +92,7 @@ export const offlineCatalog = {
       { name: "Unison", min: 1, max: 4, initial: 1 },
       { name: "Detune", min: 0, max: 100, initial: 15, unit: "ct" },
       { name: "Mix", min: 0, max: 100, initial: 100, unit: "%" },
+      { name: "MIDI Ch", min: 0, max: 16, initial: 0 },
       { name: "FM", min: 0, max: 100, initial: 0, unit: "%" },
     ] },
     { type: "Filter", limit: 1, inputs: 1, modulationInputs: ["Cutoff", "Reso"], parameters: [
@@ -144,7 +149,7 @@ export const offlineCatalog = {
       { name: "Division R", min: 0, max: 9, initial: 4, choices: divisions },
       { name: "Link", min: 0, max: 1, initial: 1, choices: ["Off", "On"] },
     ] },
-    { type: "Sampler", limit: 3, inputs: 0, parameters: [
+    { type: "Sampler", limit: 4, inputs: 0, midiInputs: ["Trigger"], parameters: [
       { name: "Root", min: 0, max: 127, initial: 60 },
       { name: "Pitch", min: -24, max: 24, initial: 0, unit: "st" },
       { name: "Fine", min: -100, max: 100, initial: 0, unit: "ct" },
@@ -497,6 +502,13 @@ export function validatePatch(patch, catalog, { allowIncomplete = false } = {}) 
   const counts = new Map();
   for (const node of patch.modules) {
     const spec = moduleSpec(catalog, node.type);
+    if(node.type==="MIDI File" && !(allowIncomplete&&!node.sequence) && !/^[a-f0-9]{14}$/.test(node.sequence??"")) return "Choisis un fichier MIDI.";
+    if(node.type==="Step Seq") {
+      if(!Array.isArray(node.samples)||node.samples.length!==4||node.samples.some(id=>id!==null&&!/^[a-f0-9]{14}$/.test(id)))return "Choisis quatre lignes de samples valides.";
+      if(!allowIncomplete&&!node.samples.some(Boolean))return "Choisis au moins un sample pour Step Seq.";
+      if(!Array.isArray(node.patterns)||node.patterns.length!==4||node.patterns.some(p=>!Array.isArray(p)||p.length!==4||p.some(n=>!Number.isInteger(n)||n<0||n>255)))return "Pattern invalide (4 lignes de 8 pas).";
+      if(!allowIncomplete&&node.patterns.some(p=>p.some((n,r)=>n&&!node.samples[r])))return "Une ligne active du séquenceur n’a pas de sample.";
+    }
     if (sampleModuleTypes.includes(node.type) && (!catalog.maxSampleBytes ||
         !(allowIncomplete && !node.sample) && !/^[a-f0-9]{14}$/.test(node.sample ?? ""))) {
       return tr("Choisis un sample pour {0} sur un firmware compatible.", node.id);
@@ -598,5 +610,5 @@ export function validatePatch(patch, catalog, { allowIncomplete = false } = {}) 
     }
     if (!allowIncomplete && node.type === tr("Ring Mod") && incoming.get(node.id)?.size !== 2) return tr("Branche les deux entrées audio du Ring Mod.");
   }
-  return allowIncomplete || ["Osc", "Noise", "Sub", "FM4", "INPUT", ...sampleModuleTypes].some((type) => counts.get(type)) ? "" : tr("Ajoute une source audio.");
+  return allowIncomplete || ["Osc", "Noise", "Sub", "FM4", "INPUT", "Step Seq", ...sampleModuleTypes].some((type) => counts.get(type)) ? "" : tr("Ajoute une source audio.");
 }

@@ -1,4 +1,5 @@
 #include "controls.h"
+#include "sequencer_panel.h"
 #include "audio_output.h"
 #include "display.h"
 #include "filter_plot.h"
@@ -98,6 +99,7 @@ struct Encoder {
 struct Selection {
     int module = 0;
     int parameter = 0;
+    StepPanel step_panel;
     int menu_module = 0;
     int menu_patch = 0;
     int menu_category = 0;
@@ -200,11 +202,6 @@ unsigned selected_slot(const Selection& selection)
     if (selection.page == Page::speaker) return max_patch_modules + 1; // Not MIDI Learn / patch storage.
     return selection.module == settings_module ? max_patch_modules
         : module_slot(selection.module_mask, selection.module);
-}
-
-bool is_sampler_slot(unsigned slot)
-{
-    return slot >= sampler && slot <= sampler3;
 }
 
 constexpr int sample_actions = 2;
@@ -360,6 +357,18 @@ void move_selection(Selection& selection, int direction)
 
 void apply_button(Selection& selection, PanelInput input)
 {
+    if(selection.page==Page::parameters && selection.module!=settings_module && selected_slot(selection)==step_seq && input!=menu) {
+        auto& seq=step_sequencer();auto c=seq.controls();const auto page=c.parameters[StepSequencer::page].get();
+        auto& s=selection.step_panel;
+        if(input==encoder_press){c.parameters[StepSequencer::page].set((page+1)%3);s.field=0;}
+        else if(input==left||input==right){const int d=input==left?-1:1;if(page==0)s.horizontal(d);else s.field=(s.field+(page==1?2:8)+d)%(page==1?2:8);}
+        else if(input==center){if(page==0)seq.toggle(s.row,s.col);else if(page==1)s.field=(s.field+1)%2;else c.parameters[StepSequencer::run].set(!c.parameters[StepSequencer::run].get());selection.dirty=true;}
+        selection.learning=false;publish(selection);return;
+    }
+    if(input==center && selection.page==Page::parameters && selection.module!=settings_module &&
+       (selected_slot(selection)==midi_file || selected_slot(selection)==euclidean) && parameter_index(selection)==0) {
+        auto c=selected_module(selection);c.parameters[0].set(!c.parameters[0].get());selection.dirty=true;publish(selection);return;
+    }
     const bool was_learning = selection.learning;
     selection.learning = false;
     selection.save_status = SaveStatus::none;
@@ -442,7 +451,7 @@ void apply_button(Selection& selection, PanelInput input)
             } else if (saving_patch(selection)) {
                 save_active_patch(selection);
             } else if (on_sample_action(selection)) {
-                if (selection.parameter == 1) sample_controls.play(selected_slot(selection) - sampler);
+                if (selection.parameter == 1) sample_controls.play(sample_index(selected_slot(selection)));
             } else {
                 selection.learning = !was_learning;
             }
@@ -480,6 +489,17 @@ void apply_button(Selection& selection, PanelInput input)
 
 void apply_encoder(Selection& selection, int step)
 {
+    if(step && selection.page==Page::parameters && selection.module!=settings_module && selected_slot(selection)==step_seq) {
+        auto c=step_sequencer().controls();auto& s=selection.step_panel;
+        const unsigned page=c.parameters[StepSequencer::page].get();
+        if(page==0)s.rotate_grid(step);
+        else {
+            const unsigned field=page==1?unsigned(s.field%2==0?StepSequencer::pattern:StepSequencer::chain):
+                std::array<unsigned,8>{StepSequencer::run,StepSequencer::tempo,StepSequencer::division,StepSequencer::level,StepSequencer::row1,StepSequencer::row2,StepSequencer::row3,StepSequencer::row4}[s.field%8];
+            c.parameters[field].set(c.parameters[field].get()+step);selection.dirty=true;
+        }
+        publish(selection);return;
+    }
     if (step != 0 && (selection.page != Page::parameters || !settings_action(selection))) {
         selection.learning = false;
         selection.save_status = SaveStatus::none;
@@ -494,7 +514,7 @@ void apply_encoder(Selection& selection, int step)
         } else if (selection.page != Page::parameters) {
             move_selection(selection, step);
         } else if (on_sample_action(selection)) {
-            if (selection.parameter == 0 && sample_controls.step(selected_slot(selection) - sampler, step)) {
+            if (selection.parameter == 0 && sample_controls.step(sample_index(selected_slot(selection)), step)) {
                 ++selection.sample_revision;
                 selection.dirty = true;
             }
@@ -773,6 +793,8 @@ void draw_parameters(const Selection& selection, const Selection& previous, int&
     const auto oscillator = std::find(oscillator_slots.begin(), oscillator_slots.end(), slot);
     const bool is_osc = oscillator != oscillator_slots.end();
     const bool is_lfo = slot >= lfo && slot <= lfo3;
+    if(slot==step_seq){draw_step_panel(selection.step_panel,step_sequencer());draw_load(audio_load_tenths->load());return;}
+    if(slot==euclidean){draw_euclidean_panel(euclidean_sequencer(),parameter_index(selection));draw_load(audio_load_tenths->load());return;}
     if (slot == filter) {
         draw_filter(selection, !same_module);
         return;
@@ -791,7 +813,7 @@ void draw_parameters(const Selection& selection, const Selection& previous, int&
         if (new_sample) {
             std::array<char, 32> name{};
             points.fill(plot_height / 2);
-            const bool valid = sample_controls.preview(slot - sampler, name, points, plot_height);
+            const bool valid = sample_controls.preview(sample_index(slot), name, points, plot_height);
             display::text(0, 52, display::width, 38, valid ? name.data() : "No sample", 2, white, black);
         }
         if (new_sample || start != previous_start || end != previous_end) {
@@ -1031,6 +1053,12 @@ void display_task(void*)
             previous.page = Page::modules;
             previous.module = -2;
             processing_notice = false;
+        }
+        if (!changed && !restore && selection.page==Page::parameters && selection.module!=settings_module &&
+            (selected_slot(selection)==step_seq || selected_slot(selection)==euclidean)) {
+            static TickType_t last=0;const auto now=xTaskGetTickCount();
+            if(now-last>=pdMS_TO_TICKS(100)){last=now;if(selected_slot(selection)==step_seq)draw_step_panel(selection.step_panel,step_sequencer());else draw_euclidean_panel(euclidean_sequencer(),parameter_index(selection));}
+            continue;
         }
         if (!changed && !restore) {
             if (selection.page == Page::speaker) {

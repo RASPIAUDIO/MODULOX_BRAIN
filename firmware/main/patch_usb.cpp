@@ -3,6 +3,7 @@
 #include "display.h"
 #include "runtime_diagnostics.h"
 #include "sample_store.h"
+#include "sequence_store.h"
 #include "firmware_update.h"
 #include "resource_info.h"
 #include "catalog_writer.h"
@@ -24,13 +25,15 @@ namespace {
 char command[160];
 unsigned command_length = 0;
 bool command_overflow = false;
+bool cdc_was_connected = false;
 constexpr unsigned header_space = 16;
 alignas(4) char response[header_space + 24576 + 1];
 unsigned response_length = 0;
 unsigned sent = 0;
 char upload_key[user_key_length + 1];
 WaveKey wave_upload_key;
-enum class Upload { patch, wave, sample_chunk, sample_name, firmware_chunk };
+TickType_t sequence_activity=0;
+enum class Upload { patch, wave, sample_chunk, sample_name, sequence_chunk, firmware_chunk };
 unsigned firmware_offset = 0;
 Upload upload_kind = Upload::patch;
 unsigned upload_size = 0;
@@ -95,60 +98,45 @@ bool describe_parameters(cJSON* parent, ModuleParameters module)
     return true;
 }
 
+bool add_port(cJSON* module, const char* field, const char* name)
+{
+    // Missing port lists and empty port lists are equivalent in the editor.
+    auto* ports = cJSON_GetObjectItemCaseSensitive(module, field);
+    if (!ports) ports = cJSON_AddArrayToObject(module, field);
+    if (!ports) return false;
+    auto* label = cJSON_CreateString(name);
+    if (cJSON_AddItemToArray(ports, label)) return true;
+    cJSON_Delete(label);
+    return false;
+}
+
 bool describe_modulation(cJSON* parent, int slot)
 {
-    cJSON* ports = cJSON_AddArrayToObject(parent, "modulationInputs");
-    if (!ports) {
-        return false;
-    }
     for (const auto& port : modulation_inputs) {
-        if (port.slot == slot) {
-            cJSON* label = cJSON_CreateString(port.name);
-            if (!cJSON_AddItemToArray(ports, label)) {
-                cJSON_Delete(label);
-                return false;
-            }
-        }
+        if (port.slot == slot && !add_port(parent, "modulationInputs", port.name)) return false;
     }
     return true;
 }
 
 bool describe_midi_ports(cJSON* type, int slot)
 {
-    cJSON* ports = cJSON_AddArrayToObject(type, midi_source(slot) ? "midiOutputs" : "midiInputs");
-    if (!ports) return false;
+    const bool source = midi_source(slot);
     for (unsigned i = 0; i < std::size(midi_ports); ++i) {
-        if (!midi_source(slot) && !midi_input(slot, i)) continue;
-        cJSON* item = cJSON_CreateString(midi_ports[i]);
-        if (!cJSON_AddItemToArray(ports, item)) {
-            cJSON_Delete(item);
-            return false;
-        }
+        if ((source || midi_input(slot, i)) &&
+            !add_port(type, source ? "midiOutputs" : "midiInputs", midi_ports[i])) return false;
     }
     return true;
 }
 
 bool describe_control_ports(cJSON* type, int slot)
 {
-    auto* cv = cJSON_AddArrayToObject(type, "cvInputs");
-    auto* triggers = cJSON_AddArrayToObject(type, "triggerInputs");
-    auto* outputs = cJSON_AddArrayToObject(type, "triggerOutputs");
-    if (!cv || !triggers || !outputs) return false;
     for (unsigned input = 0; input < std::size(control_ports); ++input) {
-        if (!control_input(slot, input)) continue;
-        auto* name = cJSON_CreateString(control_ports[input]);
-        if (!cJSON_AddItemToArray(input == cv_value ? cv : triggers, name)) {
-            cJSON_Delete(name);
-            return false;
-        }
+        if (control_input(slot, input) &&
+            !add_port(type, input == cv_value ? "cvInputs" : "triggerInputs", control_ports[input])) return false;
     }
     if (clock_module(slot)) {
         for (const char* output : event_ports) {
-            auto* name = cJSON_CreateString(output);
-            if (!cJSON_AddItemToArray(outputs, name)) {
-                cJSON_Delete(name);
-                return false;
-            }
+            if (!add_port(type, "triggerOutputs", output)) return false;
         }
     }
     return true;
@@ -183,6 +171,8 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
         !cJSON_AddBoolToObject(root.get(), "tb303", true) ||
         !cJSON_AddBoolToObject(root.get(), "audioInput", true) ||
         !cJSON_AddBoolToObject(root.get(), "modulationEffects", true) ||
+        !cJSON_AddBoolToObject(root.get(), "sequencers", true) ||
+        !cJSON_AddNumberToObject(root.get(), "maxSequenceBytes", max_sequence_bytes) ||
         !cJSON_AddNumberToObject(output, "inputChannels", 2) ||
         !cJSON_AddNumberToObject(root.get(), "maxPatches", max_patches) ||
         !cJSON_AddNumberToObject(root.get(), "maxBytes", max_patch_bytes) ||
@@ -200,7 +190,7 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
     CatalogWriter writer(response + header_space, sizeof(response) - header_space);
     for (const auto slot : {oscillator, filter, envelope, mixer, lfo, env1, midi, disto, delay, sampler, granulizer,
                              clock1, arp, sample_hold, random1, gain_offset, slew, noise, sub, vca, ring_mod, wavefolder,
-                             pan, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger}) {
+                             pan, chorus, rotary, stereo_join, mono_down, stereo_mix, fm4, reverb, decimator, bitcrusher, compressor, tb303, audio_input, phaser, flanger, midi_file, step_seq, euclidean}) {
         cJSON* type = cJSON_CreateObject();
         if (!cJSON_AddItemToArray(types, type)) {
             cJSON_Delete(type);
@@ -209,12 +199,12 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
         if (!cJSON_AddStringToObject(type, "type", patch_module_types[slot]) ||
             !cJSON_AddNumberToObject(type, "limit", module_limit(slot)) ||
             !cJSON_AddNumberToObject(type, "inputs", patch_module_inputs[slot]) ||
-            !cJSON_AddNumberToObject(type, "inputChannels", slot == audio_input ? 0 : stereo_input(slot) ? 2 : 1) ||
+            !cJSON_AddNumberToObject(type, "inputChannels", (slot == audio_input || slot == step_seq) ? 0 : stereo_input(slot) ? 2 : 1) ||
             !cJSON_AddNumberToObject(type, "outputChannels", stereo_output(slot) ? 2 : 1) ||
             !describe_parameters(type, modules[slot]) || !describe_modulation(type, slot) ||
             !describe_midi_ports(type, slot) || !describe_control_ports(type, slot) ||
             (!audio_source(slot) && !cJSON_AddBoolToObject(type, "controlOutput", true)) ||
-            (slot == audio_input && !cJSON_AddBoolToObject(type, "sharedSource", true)) ||
+            ((slot == audio_input || slot == step_seq) && !cJSON_AddBoolToObject(type, "sharedSource", true)) ||
             (shared_effect(slot) && !cJSON_AddBoolToObject(type, "sharedEffect", true))) {
             return false;
         }
@@ -256,6 +246,21 @@ void make_response(PatchStore& patches, PatchStore::Modules modules, const WaveS
         const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> info(cJSON_CreateObject(), cJSON_Delete);
         if (!info || !firmware_info(info.get()) || !cJSON_PrintPreallocated(info.get(), response + header_space, sizeof(response) - header_space, false)) reply("ERR firmware-storage\n");
         else send_body(std::strlen(response + header_space));
+        return;
+    }
+    if (line.starts_with("MIDIBLOCK ")) {
+        if (firmware_update_active()) reply("ERR firmware-busy\n");
+        else if (line == "MIDIBLOCK 32" || line == "MIDIBLOCK 128")
+            reply(set_midi_control_frames(line == "MIDIBLOCK 32" ? 32 : 128) ? "OK 0\n" : "ERR storage\n");
+        else reply("ERR midi-block-invalid\n");
+        return;
+    }
+    if (line == "AUDIOBENCH") {
+        const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> info(cJSON_CreateObject(), cJSON_Delete);
+        if (!firmware_update_active() && info && audio_memory_benchmark(info.get()) &&
+            cJSON_PrintPreallocated(info.get(), response + header_space, sizeof(response) - header_space, false))
+            send_body(std::strlen(response + header_space));
+        else reply("ERR audio-bench-unavailable\n");
         return;
     }
     if (line == "RESOURCES") {
@@ -386,6 +391,29 @@ void make_response(PatchStore& patches, PatchStore::Modules modules, const WaveS
         send_body(std::strlen(response + header_space));
         return;
     }
+    if(line=="QABORT"){sequence_store().abort();reply("OK 0\n");return;}
+    if (line == "QCOMMIT") {
+        const bool ok=sequence_store().commit(); if(!ok)sequence_store().abort();
+        reply(ok?"OK 0\n":"ERR sequence-storage\n"); return;
+    }
+    if(line.starts_with("QCHUNK ")) {
+        unsigned n=0;
+        if(parse_number(line.substr(7),n)&&n&&n<=sample_chunk_bytes){begin_upload(n,Upload::sequence_chunk);return;}
+        reply("ERR sequence-invalid\n");return;
+    }
+    if(line.starts_with("QHAS ")||line.starts_with("QBEGIN ")||line.starts_with("QGET ")) {
+        const auto args=line.substr(line.find(' ')+1); const auto id=args.substr(0,wave_key_size);
+        if(!valid_wave_key(id)){reply("ERR sequence-invalid\n");return;}
+        WaveKey key{};std::memcpy(key.data(),id.data(),id.size());
+        if(line.starts_with("QHAS ")&&args.size()==wave_key_size){SequenceData checked;reply(sequence_store().load(key.data(),checked)?"OK 1\n":"OK 0\n");return;}
+        unsigned n=0;
+        if(args.size()>wave_key_size+1&&args[wave_key_size]==' '&&parse_number(args.substr(wave_key_size+1),n)) {
+            if(line.starts_with("QBEGIN ")){sequence_activity=xTaskGetTickCount();reply(samples.available()&&!samples.writing()&&sequence_store().begin(key.data(),n)?"OK 0\n":"ERR sequence-storage\n");return;}
+            const int count=sequence_store().read(key.data(),n,{response+header_space,sample_chunk_bytes});
+            if(count>=0)send_body(count);else reply("ERR sequence-missing\n");return;
+        }
+        reply("ERR sequence-invalid\n");return;
+    }
     if (line == "SCOMMIT") {
         const bool result = samples.commit();
         if (!result) samples.abort();
@@ -499,6 +527,7 @@ void receive_upload(PatchStore& patches, PatchStore::Modules modules, WaveStore&
         tud_cdc_read_flush();
         upload_size = 0;
         samples.abort();
+        sequence_store().abort();
         firmware_update_abort();
         reply("ERR timeout\n");
         return;
@@ -523,6 +552,11 @@ void receive_upload(PatchStore& patches, PatchStore::Modules modules, WaveStore&
         upload_size = 0;
         reply(result ? "OK 0\n" : "ERR sample-storage\n");
         return;
+    }
+    if(upload_kind==Upload::sequence_chunk) {
+        sequence_activity=xTaskGetTickCount();
+        const bool ok=sequence_store().append({response,upload_size});if(!ok)sequence_store().abort();
+        upload_size=0;reply(ok?"OK 0\n":"ERR sequence-storage\n");return;
     }
     if (upload_kind == Upload::sample_chunk) {
         const bool result = samples.append({response, upload_size});
@@ -563,13 +597,19 @@ void service_patch_usb(PatchStore& patches, PatchStore::Modules modules, WaveSto
                        bool (*prune_waves)(), bool recording, SampleDeleteStatus (*delete_sample)(const char*))
 {
     firmware_update_service();
-    if (!tud_cdc_connected()) {
+    const bool connected = tud_cdc_connected();
+    const bool disconnected = cdc_was_connected && !connected;
+    cdc_was_connected = connected;
+    if (disconnected) {
         samples.abort();
+        sequence_store().abort();
         firmware_update_abort();
         command_length = response_length = sent = upload_size = 0;
         command_overflow = false;
-        return;
     }
+    if (!connected) return;
+    if (!upload_size && sequence_store().writing() &&
+        xTaskGetTickCount() - sequence_activity > pdMS_TO_TICKS(10000)) sequence_store().abort();
     if (sent < response_length) {
         sent += tud_cdc_write(response + sent, response_length - sent);
         tud_cdc_write_flush();
@@ -605,6 +645,6 @@ void service_patch_usb(PatchStore& patches, PatchStore::Modules modules, WaveSto
 
 bool patch_usb_transfer_active()
 {
-    return upload_size != 0 || firmware_update_active();
+    return upload_size != 0 || sequence_store().writing() || firmware_update_active();
 }
 

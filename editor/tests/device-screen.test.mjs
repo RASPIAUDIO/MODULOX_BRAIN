@@ -124,7 +124,9 @@ async function protocolImport(name) {
 }
 const appProtocol = await protocolImport("app.mjs");
 assert.equal(await protocolImport("factory-bank.mjs"), appProtocol);
-const { fetchResources } = await import(new URL(appProtocol, dist));
+assert.equal(await protocolImport("device-screen.mjs"), appProtocol);
+assert.equal(await protocolImport("felucca.mjs"), appProtocol);
+const { feluccaRequest, fetchResources } = await import(new URL(appProtocol, dist));
 
 // Firmware 1.7 fits five LCD bands in each 24 KiB response. A telemetry
 // request arriving during that transfer must wait for the same serial port.
@@ -170,3 +172,23 @@ try {
   screen.update(undefined, undefined, false, false);
   await screen.idle();
 }
+
+const lcdReply = bandReply(1, 255, 4, [0, 0x07e0]);
+let feluccaController;
+const feluccaPort = {
+  readable: new ReadableStream({ start(source) { feluccaController = source; } }),
+  writable: new WritableStream({ write(bytes) {
+    const request = decoder.decode(bytes).trim();
+    if (request === "FLSCREEN 0 0") {
+      feluccaController.enqueue(encoder.encode("boot: " + "x".repeat(160) + "\r\nFL OK " + lcdReply.length + "\r\n"));
+      feluccaController.enqueue(lcdReply.subarray(0, 6));
+      feluccaController.enqueue(lcdReply.subarray(6));
+    } else {
+      assert.equal(request, "FLKEY invalid");
+      feluccaController.enqueue(encoder.encode("FL ERR invalid key\r\n"));
+    }
+  } }),
+};
+assert.deepEqual(await feluccaRequest(feluccaPort, "FLSCREEN 0 0", lcdReply.length), lcdReply);
+await assert.rejects(() => feluccaRequest(feluccaPort, "FLKEY invalid"), { code: "invalid key" });
+assert.ok(!feluccaPort.readable.locked && !feluccaPort.writable.locked);

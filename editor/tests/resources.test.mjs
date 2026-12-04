@@ -3,7 +3,7 @@ import vm from "node:vm";
 import { readFile } from "node:fs/promises";
 import { cpuCalibrationFor, estimateResources, validResourceSnapshot, validCpuValue, effectMemory, KiB, MiB } from "../dist/resources.mjs";
 import { offlineCatalog as catalog } from "../dist/patch.mjs";
-import { fetchResources, fetchFirmwareInfo } from "../dist/protocol.mjs";
+import { fetchResources, fetchFirmwareInfo, setMidiControlFrames } from "../dist/protocol.mjs";
 
 const patch = { modules: [], connections: [], settings: { Voices: 1 } };
 const snapshot = { version: 1, psramTotal: 8 * MiB, psramFree: 6 * MiB, psramLargest: 4 * MiB,
@@ -142,7 +142,7 @@ pending[1].resolve(snapshot); await stale;
 assert.equal(reader.resourceSnapshot.psramTotal, 16 * MiB);
 
 // Telemetry polling and user exchanges are serialized, including after ERR.
-let stream, inFlight = false, rejectResource = false;
+let stream, inFlight = false, rejectResource = false, midiFrames;
 const commands = [], encoder = new TextEncoder(), decoder = new TextDecoder();
 const port = {
   readable: new ReadableStream({ start(controller) { stream = controller; } }),
@@ -153,7 +153,11 @@ const port = {
       if (command === "RESOURCES" && rejectResource) {
         inFlight = false; stream.enqueue(encoder.encode("ERR storage\n")); return;
       }
-      const body = JSON.stringify(command === "RESOURCES" ? snapshot : { version: "1.5.0" });
+      if (command === "MIDIBLOCK 32" || command === "MIDIBLOCK 128") {
+        midiFrames = Number(command.split(" ")[1]);
+        inFlight = false; stream.enqueue(encoder.encode("OK 0\n")); return;
+      }
+      const body = JSON.stringify(command === "RESOURCES" ? { ...snapshot, midiControlFrames: midiFrames } : { version: "1.5.0" });
       inFlight = false; stream.enqueue(encoder.encode(`OK ${encoder.encode(body).length}\n${body}`));
     }, 5);
   } }),
@@ -165,4 +169,13 @@ rejectResource = true;
 const results = await Promise.allSettled([fetchResources(port), fetchFirmwareInfo(port)]);
 assert.equal(results[0].status, "rejected"); assert.equal(results[1].status, "fulfilled");
 assert.equal(port.readable.locked, false); assert.equal(port.writable.locked, false);
+rejectResource = false;
+for (const frames of [128, 32]) {
+  const [, result] = await Promise.all([setMidiControlFrames(port, frames), fetchResources(port)]);
+  assert.equal(result.midiControlFrames, frames);
+  assert.ok(validResourceSnapshot(result));
+  assert.deepEqual(commands.slice(-2), ["MIDIBLOCK " + frames, "RESOURCES"]);
+}
+assert.throws(() => setMidiControlFrames(port, 64), RangeError);
+assert.equal(validResourceSnapshot({ ...snapshot, midiControlFrames: 64 }), false);
 console.log("PASS: 8/16 MiB RAM, safety margins, shared/unknown PCM, retained/partial effects, staging/fragmentation, calibrated CPU/voices/unison, add refusal, serialized USB telemetry");

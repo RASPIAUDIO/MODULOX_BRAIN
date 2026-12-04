@@ -49,6 +49,13 @@ public:
     }
     static void process(const float* input, float* left, float* right, unsigned frames, Gains target, Gains& state)
     {
+        if (target.left == state.left && target.right == state.right) {
+            for (unsigned i = 0; i < frames; ++i) {
+                left[i] = input[i] * target.left;
+                right[i] = input[i] * target.right;
+            }
+            return;
+        }
         const Gains step{(target.left - state.left) / frames, (target.right - state.right) / frames};
         for (unsigned i = 0; i < frames; ++i) {
             state.left += step.left; state.right += step.right;

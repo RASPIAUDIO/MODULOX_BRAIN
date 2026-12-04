@@ -54,9 +54,11 @@ public:
         if (!initialized_) { smooth_ = target; feedback_ = target_feedback_; initialized_ = true; }
         const bool ramp = smooth_ != target || feedback_ != target_feedback_;
         std::array<float, 8> feedback_step;
-        for (unsigned j = 0; j < 8; ++j) feedback_step[j] = (target_feedback_[j] - feedback_[j]) / frames;
         std::array<float, 4> step;
-        for (unsigned j = 0; j < 4; ++j) step[j] = (target[j] - smooth_[j]) / frames;
+        if (ramp) {
+            for (unsigned j = 0; j < 8; ++j) feedback_step[j] = (target_feedback_[j] - feedback_[j]) / frames;
+            for (unsigned j = 0; j < 4; ++j) step[j] = (target[j] - smooth_[j]) / frames;
+        }
         auto* pre_l = memory_.get() + network_samples + diffusion_samples;
         auto* pre_r = pre_l + predelay_capacity;
         for (unsigned i = 0; i < frames; ++i) {

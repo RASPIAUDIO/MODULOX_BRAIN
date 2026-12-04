@@ -9,7 +9,7 @@
 
 class Osc {
 public:
-    enum ParameterIndex { wave, pwm, pitch, fine, level, unison, detune, unison_mix, fm };
+    enum ParameterIndex { wave, pwm, pitch, fine, level, unison, detune, unison_mix, channel, fm };
     static constexpr int pitch_limit = 24;
     static constexpr int semitones_per_octave = 12;
 
@@ -25,10 +25,17 @@ public:
     };
     ModuleParameters controls(const char* name, bool allow_fm = false)
     {
-        static constexpr ParameterPage pages[] = {{"Osc",0,2},{"Osc Pitch",2,3},{"Osc Unison",5,3},{"Osc FM",8,1}};
-        return {name, std::span{parameters_}.first(allow_fm ? 9 : 8), nullptr, nullptr,
+        static constexpr ParameterPage pages[] = {
+            {"Osc", 0, 2}, {"Osc Pitch", 2, 3}, {"Osc Unison", 5, 3}, {"Osc MIDI", channel, 1}, {"Osc FM", fm, 1}
+        };
+        return {name, std::span{parameters_}.first(allow_fm ? fm + 1 : channel + 1), nullptr, nullptr,
                 allow_fm ? &hidden_parameters_ : nullptr,
                 allow_fm ? std::span<const ParameterPage>{pages} : std::span<const ParameterPage>{}};
+    }
+    bool accepts(uint8_t midi_channel) const
+    {
+        const int selected = parameters_[channel].get();
+        return selected == 0 || midi_channel + 1 == selected;
     }
     void set_fm_source(bool present) { hidden_parameters_.store(present ? 0 : 1u << fm, std::memory_order_relaxed); }
     float fm_amount(const Modulation* mod) const
@@ -57,6 +64,46 @@ public:
         float next() { return next_offset(0); }
         float next_pm(uint32_t offset) { return next_offset(offset); }
         float raw() const { return raw_; }
+        void render(float* output, unsigned frames, float* raw_output = nullptr)
+        {
+            if (copies_ == 1 && step_increment_ == 0 && !raw_output) {
+                uint32_t phase = phase_;
+                const uint32_t step = phase_step_;
+                const float level = level_;
+                if (waveform_ != square) {
+                    const auto* table = samples_;
+                    float sample = raw_;
+                    for (unsigned i = 0; i < frames; ++i) {
+                        sample = Osc::sample_table(table, phase);
+                        output[i] = sample * level;
+                        phase += step;
+                    }
+                    raw_ = sample;
+                    phase_ = phase;
+                    return;
+                }
+                if (pulse_ == target_pulse_) {
+                    const auto width = static_cast<uint32_t>(pulse_);
+                    float sample = raw_;
+                    for (unsigned i = 0; i < frames; ++i) {
+                        sample = Osc::pulse_sample(phase, width);
+                        output[i] = sample * level;
+                        phase += step;
+                    }
+                    raw_ = sample;
+                    phase_ = phase;
+                    return;
+                }
+            }
+            if (raw_output) {
+                for (unsigned i = 0; i < frames; ++i) {
+                    output[i] = next();
+                    raw_output[i] = raw_;
+                }
+            } else {
+                for (unsigned i = 0; i < frames; ++i) output[i] = next();
+            }
+        }
     private:
         float next_offset(uint32_t offset)
         {
@@ -73,7 +120,6 @@ public:
             if (copies_ == 1 || mix_ < 1 || target_mix_ < 1)
                 sample = waveform_ == square ? Osc::pulse_sample(phase, static_cast<uint32_t>(pulse_))
                                              : Osc::sample_table(samples_, phase);
-            level_ += (target_level_ - level_) * 0.005f;
             if (copies_ > 1) {
                 mix_ += (target_mix_ - mix_) * 0.01f;
                 if (std::abs(target_mix_ - mix_) < 0.000001f) mix_ = target_mix_;
@@ -99,12 +145,12 @@ public:
         int waveform_ = 0;
         const float* samples_ = tables_[0];
         float level_ = 1.0f;
-        float target_level_ = 1.0f;
         std::array<uint32_t, 4> copy_phase_{}, copy_step_{};
         std::array<float, 4> detune_ratios_{1, 1, 1, 1};
         unsigned copies_ = 1;
         float inverse_copies_ = 1, mix_ = 1, target_mix_ = 1;
         float moving_step_ = 0, step_increment_ = 0;
+        float last_ratio_ = 0, last_glide_start_ = 0, last_glide_end_ = 0;
         float raw_ = 0;
     };
 
@@ -142,7 +188,7 @@ private:
     static_assert(table_size == 1 << table_bits);
     static constexpr int square = 1;
     static constexpr const char* wave_names[] = {"Sine", "Square", "Triangle"};
-    Parameter parameters_[9] = {
+    Parameter parameters_[fm + 1] = {
         {"Wave", 0, builtin_waves + max_patch_waves - 1, 1, 0, "", wave_names},
         {"PWM", 1, 99, 1, 50, "%"},
         {"Pitch", -pitch_limit, pitch_limit, 1, 0, "st"},
@@ -151,6 +197,7 @@ private:
         {"Unison", 1, 4, 1, 1},
         {"Detune", 0, 100, 1, 15, "ct"},
         {"Mix", 0, 100, 1, 100, "%"},
+        {"MIDI Ch", 0, 16, 1, 0},
         {"FM", 0, 100, 1, 0, "%"},
     };
     std::atomic<unsigned> hidden_parameters_{1u << fm};

@@ -47,12 +47,13 @@ try {
         $example = Join-Path $PSScriptRoot "../firmware/patches/$name"
         Copy-Item -LiteralPath $example -Destination (Join-Path $package 'dist/examples')
     }
-    foreach ($name in @('INPUT-Reverb.json', 'INPUT-Phaser.json', 'INPUT-Flanger.json')) {
+    foreach ($name in @('INPUT-Reverb.json', 'INPUT-Phaser.json', 'INPUT-Flanger.json', 'Step-Seq-Demo.json', 'MIDI-File-Demo.json', 'Euclidean-Demo.json', 'Demo-Melody.mid')) {
         Copy-Item -LiteralPath (Join-Path $PSScriptRoot "examples/$name") -Destination (Join-Path $package 'dist/examples')
     }
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../LICENSE') -Destination $package
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../firmware/third_party/open303/LICENSE') -Destination (Join-Path $package 'OPEN303-LICENSE.txt')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'PRESETS.md') -Destination $package
+    Copy-Item -LiteralPath (Join-Path $PSScriptRoot 'README.md') -Destination (Join-Path $package 'EDITEUR.md')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../firmware/UPDATES.md') -Destination (Join-Path $package 'MISES-A-JOUR.md')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../firmware/RELEASE-1.1.md') -Destination (Join-Path $package 'NOUVEAUTES-1.1.md')
     Copy-Item -LiteralPath (Join-Path $PSScriptRoot '../firmware/RELEASE-1.2.md') -Destination (Join-Path $package 'NOUVEAUTES-1.2.md')
