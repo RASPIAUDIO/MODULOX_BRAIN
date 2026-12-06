@@ -1,0 +1,46 @@
+Felucca native slot=ota_1 clock_mhz=240 boot_us=2007041
+FM1 probe budget_s=45
+Felucca native version=v1.8.3-modulox rate=44100 block_frames=128 splash_us=2099006
+Felucca native phase=boot frames=88320 wall_us=2002671 render_us=174247 render_max_us=353 lock_max_us=8 late=0 underruns=0 writes_failed=0 voices=0 shed=0 midi_drops=0 peak_l=0 peak_r=0 stereo_frames=0
+Felucca polyphony phase=boot requested=0 held_min=0 steady_frames=35328 steady_render_us=69778 meter_cpu_pct=8 clips=0 end_ms=2000
+Felucca audio experiment=opt phase=boot parts_cycles=3208323 engine_cycles=0 buses_cycles=9555457 reverb_cycles=8998182 pcm_crc=d356c814 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=boot worker_cycles=0 worker_voices=0 dispatches=0
+Felucca effects phase=boot worker_cycles=4119420 wait_cycles=0 dispatches=1104
+Felucca native phase=soft_pad_1_8 frames=264576 wall_us=5999458 render_us=1204306 render_max_us=703 lock_max_us=7 late=0 underruns=0 writes_failed=0 voices=8 shed=0 midi_drops=0 peak_l=4936 peak_r=4741 stereo_frames=262867
+Felucca polyphony phase=soft_pad_1_8 requested=8 held_min=8 steady_frames=211712 steady_render_us=963315 meter_cpu_pct=19 clips=0 end_ms=8000
+Felucca audio experiment=opt phase=soft_pad_1_8 parts_cycles=172064959 engine_cycles=253004293 buses_cycles=34947811 reverb_cycles=31206242 pcm_crc=88b70584 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=soft_pad_1_8 worker_cycles=125258653 worker_voices=26450 dispatches=6616
+Felucca effects phase=soft_pad_1_8 worker_cycles=24840595 wait_cycles=0 dispatches=6616
+Felucca native phase=rest frames=88192 wall_us=1999817 render_us=174523 render_max_us=685 lock_max_us=7 late=0 underruns=0 writes_failed=0 voices=0 shed=0 midi_drops=0 peak_l=2389 peak_r=2817 stereo_frames=87905
+Felucca polyphony phase=rest requested=0 held_min=0 steady_frames=35328 steady_render_us=68655 meter_cpu_pct=8 clips=0 end_ms=10000
+Felucca audio experiment=opt phase=rest parts_cycles=3224519 engine_cycles=0 buses_cycles=9282331 reverb_cycles=8719849 pcm_crc=5b5fd8eb x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=rest worker_cycles=0 worker_voices=0 dispatches=0
+Felucca effects phase=rest worker_cycles=4130122 wait_cycles=0 dispatches=1104
+Felucca native phase=saw_setup frames=88192 wall_us=1999818 render_us=174198 render_max_us=281 lock_max_us=7 late=0 underruns=0 writes_failed=0 voices=0 shed=0 midi_drops=0 peak_l=67 peak_r=58 stereo_frames=18484
+Felucca polyphony phase=saw_setup requested=0 held_min=0 steady_frames=35328 steady_render_us=69803 meter_cpu_pct=8 clips=0 end_ms=12000
+Felucca audio experiment=opt phase=saw_setup parts_cycles=3222492 engine_cycles=0 buses_cycles=9559384 reverb_cycles=9000016 pcm_crc=f1abd7f9 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=saw_setup worker_cycles=0 worker_voices=0 dispatches=0
+Felucca effects phase=saw_setup worker_cycles=4106318 wait_cycles=0 dispatches=1104
+Felucca native phase=saw_lead_1_8 frames=529152 wall_us=11998912 render_us=2049058 render_max_us=614 lock_max_us=14 late=0 underruns=0 writes_failed=0 voices=8 shed=0 midi_drops=0 peak_l=9310 peak_r=9412 stereo_frames=527272
+Felucca polyphony phase=saw_lead_1_8 requested=8 held_min=8 steady_frames=440960 steady_render_us=1707479 meter_cpu_pct=16 clips=0 end_ms=24000
+Felucca audio experiment=opt phase=saw_lead_1_8 parts_cycles=283038558 engine_cycles=377855578 buses_cycles=72805926 reverb_cycles=65032926 pcm_crc=5d3bcfc3 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=saw_lead_1_8 worker_cycles=185641922 worker_voices=55086 dispatches=13780
+Felucca effects phase=saw_lead_1_8 worker_cycles=51751440 wait_cycles=0 dispatches=13780
+Felucca native phase=rest frames=88192 wall_us=1999818 render_us=176998 render_max_us=551 lock_max_us=8 late=0 underruns=0 writes_failed=0 voices=0 shed=0 midi_drops=0 peak_l=5940 peak_r=5255 stereo_frames=87960
+Felucca polyphony phase=rest requested=0 held_min=0 steady_frames=0 steady_render_us=0 meter_cpu_pct=8 clips=0 end_ms=26000
+Felucca audio experiment=opt phase=rest parts_cycles=0 engine_cycles=0 buses_cycles=0 reverb_cycles=0 pcm_crc=20f62c40 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=rest worker_cycles=0 worker_voices=0 dispatches=0
+Felucca effects phase=rest worker_cycles=0 wait_cycles=0 dispatches=0
+Felucca native phase=saw_lead_2_8 frames=529280 wall_us=12001814 render_us=2049584 render_max_us=619 lock_max_us=15 late=0 underruns=0 writes_failed=0 voices=8 shed=0 midi_drops=0 peak_l=9257 peak_r=9197 stereo_frames=528211
+Felucca polyphony phase=saw_lead_2_8 requested=8 held_min=8 steady_frames=441088 steady_render_us=1708254 meter_cpu_pct=16 clips=0 end_ms=38000
+Felucca audio experiment=opt phase=saw_lead_2_8 parts_cycles=283211523 engine_cycles=378085700 buses_cycles=72885575 reverb_cycles=65091379 pcm_crc=6a5500e5 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=saw_lead_2_8 worker_cycles=185712555 worker_voices=55082 dispatches=13784
+Felucca effects phase=saw_lead_2_8 worker_cycles=51767583 wait_cycles=0 dispatches=13784
+Felucca native phase=rest frames=88192 wall_us=1999820 render_us=176868 render_max_us=557 lock_max_us=7 late=0 underruns=0 writes_failed=0 voices=0 shed=0 midi_drops=0 peak_l=8403 peak_r=7981 stereo_frames=87938
+Felucca polyphony phase=rest requested=0 held_min=0 steady_frames=0 steady_render_us=0 meter_cpu_pct=8 clips=0 end_ms=40000
+Felucca audio experiment=opt phase=rest parts_cycles=0 engine_cycles=0 buses_cycles=0 reverb_cycles=0 pcm_crc=8c198195 x_0=0 x_1=0 x_2=0 x_3=0 x_4=0 x_5=0 x_6=0 x_7=0 x_8=0 x_9=0 x_10=0 x_11=0 x_12=0 x_13=0 x_14=0 x_15=0
+Felucca dual phase=rest worker_cycles=0 worker_voices=0 dispatches=0
+Felucca effects phase=rest worker_cycles=0 wait_cycles=0 dispatches=0
+Felucca native first_signal_us=4153019
+Felucca native lcd_frames=513 first_lcd_us=2099005
+FM1 probe result=0 min_internal=46523 min_psram=15385172 speaker=0 speaker_fault=0

@@ -1,4 +1,5 @@
 """Generate the DSP overlay for the pinned Felucca sources."""
+import re
 
 
 def substitute(source, old, new):
@@ -20,7 +21,27 @@ def split_effects(fx):
             + fx[reverb:end] + '#include "dual_effects.inc"\n\n' + fx[end:])
 
 
-def instrument_audio(root, directory, port, prelude, experiment):
+def split_hall_ends(fx):
+    start = fx.index("    hl.ph += HL_LFO;\n")
+    body_start = fx.index("    for (k = 0; k < HL_NL; k++) {                       /* the lines' ends */", start)
+    end = fx.index("    for (i = 0; i < HL_NC; i++) {\n        int32_t y0 = hl.y[0][i]", body_start)
+    ends = ('static __attribute((noinline, section(".iram1.hall_ends"))) void hall_line_ends(void)\n{\n'
+            "    int16_t *b = rev_comb;\n    uint32_t k, s, m, d;\n    const int32_t kd = HL_KD(song.g[G_RDAMP]);\n"
+            "    hl.ph += HL_LFO;\n" + fx[body_start:end] + '}\n#include "opt_hall.inc"\n\n')
+    fx = fx[:start] + "    uint32_t t_x6 = profile_cycles();\n    hall_ends_here();\n" + fx[end:]
+    anchor = "static __attribute__((noinline)) void rev_hall("
+    return substitute(fx, anchor, ends + anchor)
+
+
+def fine_slots(source):
+    """The finer slots go through PX / PT, which the opt variant can compile away."""
+    source = re.sub(r"profile_x\[(\d+)\] \+= ([^;]+);", r"PX(\1, \2);", source)
+    source = re.sub(r"\b(t_x\d+) = profile_cycles\(\)", r"\1 = PT()", source)
+    return source.replace("profile_master_start = profile_cycles();", "profile_master_start = PT();")
+
+
+def instrument_audio(root, directory, port, prelude, label):
+    experiment = "fx_pipe_delay" if label == "opt" else label
     def read(name):
         return (root / name).read_text(encoding="utf-8")
 
@@ -59,9 +80,90 @@ def instrument_audio(root, directory, port, prelude, experiment):
         fx = substitute(fx, "    rt = song.g[G_RTYPE];\n", "    uint32_t t_reverb = profile_cycles();\n    rt = song.g[G_RTYPE];\n")
         fx = substitute(fx, "        rev_room(rev_in, wet, n);\n}",
                         "        rev_room(rev_in, wet, n);\n    profile_reverb += profile_cycles() - t_reverb;\n}")
-        port += f'#define AUDIO_EXPERIMENT "{experiment}"\n#include "audio_profile.inc"\n'
+        port += f'#define AUDIO_EXPERIMENT "{label}"\n#include "audio_profile.inc"\n'
+        # Finer slots: 0 events, 1 master, 2 output tail, 3 part setup, 4 voice setup, 5 parts, 6 HALL ends, 7 HALL matrix.
+        voice = substitute(voice, "static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)\n{\n",
+                           "static uint32_t track_render(track_t *t, int32_t *out, uint32_t n)\n{\n"
+                           "    uint32_t t_x3 = profile_cycles(), t_x4;\n")
+        voice = substitute(voice, "        vmod_t m;\n        int32_t env, pitch;\n",
+                           "        vmod_t m;\n        int32_t env, pitch;\n"
+                           "        if (!i) profile_x[3] += profile_cycles() - t_x3;\n        t_x4 = profile_cycles();\n")
+        voice = substitute(voice, "            mod_voice(t, v, &m, v->fine + tune_fine + bend_fine);\n",
+                           "            mod_voice(t, v, &m, v->fine + tune_fine + bend_fine);\n"
+                           "        profile_x[4] += profile_cycles() - t_x4;\n")
+        fx = substitute(fx, "    events_block(n);\n", "    uint32_t t_x0 = profile_cycles();\n    events_block(n);\n"
+                        "    profile_x[0] += profile_cycles() - t_x0;\n")
+        fx = substitute(fx, "            mix_part(&trk[i], n, &mx[0]);\n", "        {\n            uint32_t t_x5 = profile_cycles();\n"
+                        "            mix_part(&trk[i], n, &mx[0]);\n            profile_x[5] += profile_cycles() - t_x5;\n        }\n")
+        fx = substitute(fx, "    for (i = 0; i < n; i++) {\n        int32_t l = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;",
+                        "    profile_master_start = profile_cycles();\n"
+                        "    for (i = 0; i < n; i++) {\n        int32_t l = (((mix_l[i] + wet[i]) >> 2) * mg) >> 10;")
+        fx = substitute(fx, "    hl.ph += HL_LFO;\n", "    hl.ph += HL_LFO;\n    uint32_t t_x6 = profile_cycles();\n")
+        fx = substitute(fx, "        int32_t y0 = hl.y[0][i], y1 = hl.y[1][i], y2 = hl.y[2][i], y3 = hl.y[3][i];\n",
+                        "        int32_t y0 = hl.y[0][i], y1 = hl.y[1][i], y2 = hl.y[2][i], y3 = hl.y[3][i];\n"
+                        "        if (!i) { profile_x[6] += profile_cycles() - t_x6; t_x6 = profile_cycles(); }\n")
+        fx = substitute(fx, "    b = rev_comb;\n    for (k = 0; k < HL_NL; k++) {",
+                        "    profile_x[7] += profile_cycles() - t_x6;\n    b = rev_comb;\n    for (k = 0; k < HL_NL; k++) {")
+        audio = read("firmware/src/audio.c")
+        audio = substitute(audio, "    mix_block(out, n);\n", "    mix_block(out, n);\n"
+                           "    profile_x[1] += profile_cycles() - profile_master_start;\n    uint32_t t_x2 = profile_cycles();\n")
+        audio = substitute(audio, "        out[2u * i + 1u] *= 1 << OUT_SHIFT;\n    }\n",
+                           "        out[2u * i + 1u] *= 1 << OUT_SHIFT;\n    }\n    profile_x[2] += profile_cycles() - t_x2;\n")
+        if label == "opt":
+            audio = substitute(audio, "static void audio_block(",
+                               '#ifdef OPT_PIPE\n#include "opt_audio.inc"\n#endif\nstatic void audio_block(')
+            audio = substitute(audio, "    mix_block(out, n);\n",
+                               "#ifdef OPT_PIPE\n    opt_split_request = 1;\n    mix_block(out, n);\n"
+                               "    opt_split_request = 0;\n"
+                               "    if (opt_master_filled && opt_master_finish(out)) return;\n"
+                               "#else\n    mix_block(out, n);\n#endif\n")
+            audio = substitute(audio, "        for (b = 0; b < HALF_FRAMES; b += CTL) {\n",
+                               "#ifdef OPT_PIPE\n        { uint32_t t_x10 = profile_cycles(); opt_half_begin();"
+                               " profile_x[10] += profile_cycles() - t_x10; }\n#endif\n"
+                               "        for (b = 0; b < HALF_FRAMES; b += CTL) {\n"
+                               "#ifdef OPT_PIPE\n            opt_last_block = b + CTL >= HALF_FRAMES;\n#endif\n")
+            audio = substitute(audio, "            audio_block(o + 2u * b, CTL);\n        }\n",
+                               "            audio_block(o + 2u * b, CTL);\n        }\n"
+                               "#ifdef OPT_PIPE\n        opt_half_end();\n#endif\n")
+        write("bench_audio.inc", fine_slots(audio))
+        prelude = substitute(prelude, '"firmware/src/audio.c"', '"bench_audio.inc"')
+    if label == "opt":
+        fx = split_hall_ends(fx)
+        fx = substitute(fx, "    for (i = 0; i < n; i++)\n        send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;\n",
+                        "    uint32_t t_x11 = profile_cycles();\n#if defined(OPT_PIPE) && (FELUCCA_OPT & 2048)\n"
+                        "    if (n == CTL) {\n        memset(send_c, 0, CTL * sizeof(int32_t));\n"
+                        "        memset(send_d, 0, CTL * sizeof(int32_t));\n        memset(send_r, 0, CTL * sizeof(int32_t));\n"
+                        "        memset(mix_l, 0, CTL * sizeof(int32_t));\n        memset(mix_r, 0, CTL * sizeof(int32_t));\n"
+                        "    } else\n#endif\n    for (i = 0; i < n; i++)\n"
+                        "        send_c[i] = send_d[i] = send_r[i] = mix_l[i] = mix_r[i] = 0;\n"
+                        "    profile_x[11] += profile_cycles() - t_x11;\n")
+        fx = substitute(fx, "    profile_master_start = profile_cycles();\n",
+                        "    profile_master_start = profile_cycles();\n")
+        fx = substitute(fx, "    nr = track_render(t, b, n);\n",
+                        "    uint32_t t_x13 = profile_cycles();\n    nr = track_render(t, b, n);\n"
+                        "    profile_x[13] += profile_cycles() - t_x13;\n")
+        fx = substitute(fx, "    for (i = 0; i < NPART; i++)                         /* the LFOs' blocks, part by part (voice.c) */\n"
+                        "        track_lfo_end(&trk[i]);\n",
+                        "    uint32_t t_x14 = profile_cycles();\n    for (i = 0; i < NPART; i++)\n        track_lfo_end(&trk[i]);\n"
+                        "    profile_x[14] += profile_cycles() - t_x14;\n")
+        fx = substitute(fx, "static void mix_part(track_t *t, uint32_t n SM_DECL)\n{",
+                        "OPT_HOT_FN(mix_part) static void mix_part(track_t *t, uint32_t n SM_DECL)\n{")
+        host = substitute(host, '#include "felucca_tables.h"', '#include "opt_hot_data.inc"\n#include "felucca_tables.h"')
+        host = substitute(host, '#include "firmware/src/core.h"', '#include "firmware/src/core.h"\n#include "opt_hot_code.inc"')
+        fx = substitute(fx, "static void mix_block(",
+                        '#ifdef OPT_PIPE\n#include "opt_master.inc"\n#endif\nstatic void mix_block(')
+        fx = substitute(fx, "    profile_buses += profile_cycles() - t_buses;\n",
+                        "    profile_buses += profile_cycles() - t_buses;\n"
+                        "#ifdef OPT_PIPE\n    { const uint32_t master_cycles = job_finish(&job_master); PX(9, master_cycles); }\n#endif\n")
+        fx = substitute(fx, "    profile_master_start = profile_cycles();\n",
+                        "    profile_master_start = profile_cycles();\n#ifdef OPT_PIPE\n"
+                        "    if (opt_split_request && n == CTL) {\n        opt_master_fill(mg);\n"
+                        "        opt_master_filled = 1;\n        return;\n    }\n#endif\n")
     if split_fx:
         fx = split_effects(fx)
+    if label == "opt":
+        fx = substitute(fx, "static void fx_chorus_delay(", "OPT_HOT_FN(fx_chorus_delay) static void fx_chorus_delay(")
+        fx = substitute(fx, "static void fx_reverb(", "OPT_HOT_FN(fx_reverb) static void fx_reverb(")
     if experiment in ("fx_pipe", "fx_pipe_delay"):
         port += '#include "fx_handoff.inc"\n'
 
@@ -73,6 +175,9 @@ def instrument_audio(root, directory, port, prelude, experiment):
             analog = substitute(analog, "    else\n        analog_osc(t, v, out, n, m, 0);",
                                 "    else if (!t->p[P_E0] && !t->p[P_E3])\n        render_saw_lp(t, v, out, n, m);\n"
                                 "    else\n        analog_osc(t, v, out, n, m, 0);")
+            if label == "opt":
+                analog = substitute(analog, '#include "analog_saw.inc"\n', '#include "analog_saw.inc"\n#include "opt_saw.inc"\n')
+                analog = substitute(analog, "        render_saw_lp(t, v, out, n, m);\n", "        render_saw_lp_opt(t, v, out, n, m);\n")
         if experiment == "saw":
             start = analog.index("static inline __attribute__((always_inline)) void analog_osc(")
             before, osc = analog[:start], analog[start:]
@@ -102,7 +207,7 @@ def instrument_audio(root, directory, port, prelude, experiment):
     host = substitute(host, '"firmware/src/voice.c"', '"bench_voice.inc"')
     host = substitute(host, '"firmware/src/fx.c"', '"bench_fx.inc"')
     write("bench_host.inc", host)
-    write("bench_voice.inc", voice)
-    write("bench_fx.inc", fx)
+    write("bench_voice.inc", fine_slots(voice))
+    write("bench_fx.inc", fine_slots(fx))
     prelude = substitute(prelude, '"tests/hostsim.c"', '"bench_host.inc"')
     return port, prelude

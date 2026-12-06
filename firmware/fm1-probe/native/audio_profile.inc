@@ -3,6 +3,8 @@
 #include <stdbool.h>
 
 static uint32_t profile_parts, profile_engine, profile_buses, profile_reverb;
+enum { PROFILE_SLOTS = 16 };
+static uint32_t profile_x[PROFILE_SLOTS], profile_master_start;
 #ifdef FELUCCA_DUAL_VOICES
 static uint32_t profile_worker, profile_worker_voices, profile_dispatches;
 #endif
@@ -16,3 +18,13 @@ static inline uint32_t profile_cycles(void)
     __asm__ volatile("rsr.ccount %0" : "=a"(cycles) :: "memory");
     return cycles;
 }
+
+/* The finer slots (profile_x) cost about a quarter of a percent of a block themselves:
+ * the opt variant only keeps them with FELUCCA_OPT & 512. */
+#if defined(FELUCCA_OPT) && !(FELUCCA_OPT & 512)
+#define PX(slot, value) ((void)0)
+#define PT() 0u
+#else
+#define PX(slot, value) (profile_x[slot] += (value))
+#define PT() profile_cycles()
+#endif

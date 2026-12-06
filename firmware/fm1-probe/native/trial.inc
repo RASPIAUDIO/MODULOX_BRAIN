@@ -59,6 +59,7 @@ struct measurements {
 #endif
 #ifdef FELUCCA_AUDIO_PROFILE
     uint32_t parts_cycles, engine_cycles, buses_cycles, reverb_cycles, pcm_crc;
+    uint32_t x[PROFILE_SLOTS];
 #endif
 #ifdef FELUCCA_DUAL_VOICES
     uint32_t worker_cycles, worker_voices, dispatches;
@@ -158,6 +159,7 @@ static void audio_worker(void)
         render_started_us = hw_us();
 #ifdef FELUCCA_AUDIO_PROFILE
         profile_parts = profile_engine = profile_buses = profile_reverb = 0;
+        memset(profile_x, 0, sizeof profile_x);
 #endif
 #ifdef FELUCCA_DUAL_VOICES
         profile_worker = profile_worker_voices = profile_dispatches = 0;
@@ -187,6 +189,7 @@ static void audio_worker(void)
             stats.engine_cycles += profile_engine;
             stats.buses_cycles += profile_buses;
             stats.reverb_cycles += profile_reverb;
+            for (unsigned k = 0; k < PROFILE_SLOTS; ++k) stats.x[k] += profile_x[k];
 #endif
 #ifdef FELUCCA_DUAL_VOICES
             stats.worker_cycles += profile_worker;
@@ -314,16 +317,24 @@ void felucca_start(uint8_t *flash_image)
                    (unsigned long)m->clips, (unsigned long)phases[logged].end_ms);
 #ifdef FELUCCA_AUDIO_PROFILE
             printf("Felucca audio experiment=%s phase=%s parts_cycles=%lu engine_cycles=%lu "
-                   "buses_cycles=%lu reverb_cycles=%lu pcm_crc=%08lx\n", AUDIO_EXPERIMENT, phases[logged].name,
+                   "buses_cycles=%lu reverb_cycles=%lu pcm_crc=%08lx", AUDIO_EXPERIMENT, phases[logged].name,
                    (unsigned long)m->parts_cycles, (unsigned long)m->engine_cycles, (unsigned long)m->buses_cycles,
                    (unsigned long)m->reverb_cycles, (unsigned long)m->pcm_crc);
+            for (unsigned k = 0; k < PROFILE_SLOTS; ++k) printf(" x_%u=%lu", k, (unsigned long)m->x[k]);
+            printf("\n");
 #endif
 #ifdef FELUCCA_DUAL_VOICES
             printf("Felucca dual phase=%s worker_cycles=%lu worker_voices=%lu dispatches=%lu\n",
                    phases[logged].name, (unsigned long)m->worker_cycles, (unsigned long)m->worker_voices,
                    (unsigned long)m->dispatches);
+#ifdef OPT_PIPE
+            /* Voices go to whichever core is free: the worker's share varies from block to block. */
+            if (requested == 8 && (m->dispatches != m->steady_frames / CTL || m->worker_voices < m->dispatches))
+                result = 1;
+#else
             if (requested == 8 && (m->dispatches != m->steady_frames / CTL || m->worker_voices != m->dispatches * 4u))
                 result = 1;
+#endif
 #endif
 #ifdef FELUCCA_FX_SPLIT
             printf("Felucca effects phase=%s worker_cycles=%lu wait_cycles=%lu dispatches=%lu\n",

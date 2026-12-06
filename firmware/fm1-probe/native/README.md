@@ -133,6 +133,20 @@ Les options du banc `fx_split`, `fx_pipe` et `fx_pipe_delay` reprennent le parta
 
 La meilleure variante distribue 27 564 sous-blocs d’effets sur les deux accords SAW LEAD. Le cœur 0 consacre 2,13 % de son temps au chorus et au delay, et 2,72 % à attendre les entrées d’effets après les voix. Le gain de 2,93 points correspond au temps écoulé jusqu’à la fin du bloc. Les quatre variantes donnent les mêmes empreintes PCM sur les huit phases, dont SOFT PAD. Les huit voix ont été maintenues sans retard de rendu, erreur d’écriture, rupture I2S, voix coupée ni écrêtage. [Mesures du partage des effets](../mesures/felucca-effets-dual-s3.csv)
 
+### Variante `opt` : 17,08 %
+
+La variante `opt` part de `fx_pipe_delay` et garde les mêmes empreintes PCM (`88b70584`, `5d3bcfc3`, `6a5500e5`). Elle se compile avec `-D FELUCCA_AUDIO_EXPERIMENT=opt` ; `FELUCCA_OPT` est un masque qui active chaque étape séparément.
+
+| Étape cumulée sur SAW LEAD à huit voix | Temps de rendu / budget audio | Pire bloc |
+|---|---:|---:|
+| `fx_pipe_delay` remesuré | 22,75 % | 853 µs |
+| Noyau SAW en passes séparées, fins de lignes HALL sur le travailleur | 20,43 % | 785 µs |
+| Travailleur éveillé pendant le demi-tampon, voix prises à la demande, master du bloc précédent sur le travailleur | 17,72 % | 711 µs |
+| Code et tables de chaque bloc en RAM interne | 17,40 % | 654 µs |
+| Sans les compteurs fins, master par pas de quatre échantillons, ordre de priorité du travailleur | 17,08 % | 619 µs |
+
+Les trois premières lignes de `opt` sont mesurées avec les compteurs fins (`FELUCCA_OPT & 512`), qui coûtent environ 0,25 point. La dernière ligne est `FELUCCA_OPT=3519`. Les huit voix sont maintenues sans retard, rupture I2S, voix coupée ni écrêtage. Le travailleur occupe le cœur 0 en attente active pendant le rendu de chaque demi-tampon, soit environ 17 % du temps. Le placement en RAM interne fait passer le minimum de RAM interne libre de 66,6 à 46,5 Kio. Le master n’est confié au travailleur que si le métronome est muet et `USB LEVEL FIXED` éteint ; sinon il reste sur le cœur audio. [Journal de la mesure finale](../mesures/felucca-opt-s3.log)
+
 ## Résultats sur le Modulox 32/16
 
 Felucca 1.8.3 a joué en stéréo pendant 30 s sur le Brain à 240 MHz. Le pilote a terminé 452 transferts de l’image 240 × 240 vers la dalle. Le haut-parleur a été mesuré au micro UMIK‑1. Le niveau RMS sur la phase polyphonique était de −32,4 dBFS au micro, contre −102,0 dBFS pendant l’attente silencieuse. Le logiciel a retrouvé le build Brain `828f50a9ed5d9fdb1da6a814189c37c659906ac69a0f4da3a177fbdd7a719a25` dans `ota_0` après l’essai. L’image mesure 912 864 octets. Le minimum de RAM interne libre était d’environ 104 Kio et celui de PSRAM libre de 14,67 Mio. [Mesures natives par phase](../mesures/felucca-native-s3.csv)
