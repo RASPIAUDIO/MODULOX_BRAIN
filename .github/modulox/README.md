@@ -1,23 +1,22 @@
-# Publier Modulox 2.0
+# Publish Modulox 2.0
 
-L’action [Publier Modulox](https://github.com/RASPIAUDIO/MODULOX_BRAIN/actions/workflows/publish-modulox.yml)
-publie le dernier commit de `Modulox-Brain-2.0` sur le
-[configurateur](https://raspiaudio.com/modulox/configurateur/).
+The [Publish Modulox](https://github.com/RASPIAUDIO/MODULOX_BRAIN/actions/workflows/publish-modulox.yml)
+workflow publishes the latest commit from `Modulox-Brain-2.0` to the
+[web configurator](https://raspiaudio.com/modulox/configurateur/).
 
-1. Pousse les modifications sur `Modulox-Brain-2.0`. Pour l’éditeur, lance
-   `node editor/build-web.mjs` si les presets ou les exemples ont changé.
-   Pour le firmware, suis la procédure de compilation du
-   [profil matériel](https://github.com/RASPIAUDIO/MODULOX_BRAIN/blob/Modulox-Brain-2.0/firmware/BOARDS.md)
-   et commit les fichiers générés dans `editor/dist/firmware/`, manifeste inclus.
-2. Dans GitHub Actions, ouvre **Publier Modulox → Run workflow** et lance
-   l’action depuis `main`. Un accès en écriture au dépôt suffit.
-3. Attends l’étape de vérification HTTPS. Elle compare l’éditeur, les
-   manifestes et les binaires servis. Le fichier
+1. Push changes to `Modulox-Brain-2.0`. If presets or examples changed, run
+   `node editor/build-web.mjs` for the editor. For firmware, build it for the
+   [matching hardware profile](https://github.com/RASPIAUDIO/MODULOX_BRAIN/blob/Modulox-Brain-2.0/firmware/BOARDS.md)
+   and commit the generated files in `editor/dist/firmware/`, including the manifest.
+2. In GitHub Actions, choose **Publish Modulox → Run workflow** and run it
+   from `main`. Write access to the repository is sufficient.
+3. Wait for the HTTPS verification step. It checks the public editor,
+   manifests, and binaries. The
    [deployment.json](https://raspiaudio.com/modulox/configurateur/deployment.json)
-   indique le commit publié.
+   file identifies the deployed commit.
 
-L’action déploie le dossier statique avec les mises à jour des deux modèles et
-leurs images usine. Le premier job prépare et vérifie le paquet. Le second
-utilise le secret `MODULOX_DEPLOY_KEY` de l’environnement `modulox-production`
-pour l’envoyer au compte SSH dédié. Le programme serveur vérifie le paquet,
-bascule la publication d’un seul coup et conserve deux déploiements précédents.
+The workflow deploys the static site with firmware updates and factory images
+for both hardware models. The first job builds and verifies the package. The
+second uses the `MODULOX_DEPLOY_KEY` secret in the `modulox-production`
+environment to send it to the dedicated SSH account. The server verifies the
+package, switches to the new deployment atomically, and retains the two previous deployments.
