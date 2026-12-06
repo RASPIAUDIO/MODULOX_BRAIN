@@ -1,84 +1,25 @@
-# Tests de rendu sur PC
+# PC rendering tests
 
-`cmd /c firmware\tests\run-display-test.cmd` valide la courbe du filtre,
-les captures LFO/enveloppe sans modification du signal, les échanges inter-cœurs
-et le rasteriseur Noto lissé. Il génère quatre PPM dans `build`, assemblables par
-`python firmware/tools/render_display_preview.py`. `run-display-bench.cmd
-/DPREVIEW_BENCH` mesure le moteur à huit voix avec/sans capture à 10 Hz ; un
-benchmark PC ne remplace pas la mesure du budget temps réel sur la carte.
+`cmd /c firmware\tests\run-display-test.cmd` validates the filter curve, LFO/envelope captures without signal modification, inter-core exchanges and smoothed Noto rasterizer. It generates four PPMs in `build`, assembled by `python firmware/tools/render_display_preview.py`. `run-display-bench.cmd /DPREVIEW_BENCH` measures eight-voice engine with/without capture at 10 Hz. A PC benchmark does not replace measuring the real-time budget on the card.
 
-`cmd /c firmware\tests\run-navigation-test.cmd` vérifie l'ordre des modules
-sur des masques complets et partiels, les catégories vides, User en premier et
-les pages de cinq lignes jusqu'au 64e patch. `node editor/tests/categories.test.mjs`
-vérifie les catégories des presets, la compatibilité des anciens fichiers et
-la conservation du classement après export/import.
+`cmd /c firmware\tests\run-navigation-test.cmd` checks module order on full and partial masks, empty categories, User first, and five-line pages up to the 64th patch. `node editor/tests/categories.test.mjs` checks preset categories, compatibility of old files and retention of classification after export/import.
 
-Avec le Python ESP-IDF, `firmware/tests/patch_capacity_test.py` produit des
-partitions NVS de test dans `build/capacity-test` via le générateur officiel :
-64 patches représentatifs et 64 copies du plus gros preset tiennent dans
-128 Kio. 64 blobs de 4096 octets dépassent cette capacité. Ce test ne mesure
-pas l'usure, la fragmentation ou les écritures répétées sur une carte réelle.
+With the Python ESP-IDF, `firmware/tests/patch_capacity_test.py` produces test NVS partitions in `build/capacity-test` via the official generator: 64 representative patches and 64 copies of the largest preset fit in 128 KiB. 64 blobs of 4096 bytes exceed this capacity. This test does not measure wear, fragmentation, or repeated writes on an actual card.
 
-Depuis PowerShell, exécuter `cmd /c firmware\tests\run-glide-test.cmd` à la
-racine du dépôt. Requiert les outils C++ de Visual Studio 2022 Build Tools
-(ou un terminal développeur Visual Studio) et les composants ESP-DSP déjà
-téléchargés par un premier build ESP-IDF.
+From PowerShell, execute `cmd /c firmware\tests\run-glide-test.cmd` at the root of the repository. Requires Visual Studio 2022 Build Tools C++ tools (or a Visual Studio Developer Terminal) and ESP-DSP components already downloaded by a first ESP-IDF build.
 
-`glide_test.cpp` vérifie la transition progressive des coefficients du filtre,
-le suivi des hauteurs fractionnaires et la continuité du premier échantillon
-lors d'un glide mono avec changement de vélocité. Le moteur réel est rendu
-dans les chemins audio simple et graphe stéréo, et le niveau final est vérifié.
-Les fichiers `host` remplacent les déclarations matérielles ; le filtre utilise
-les générateurs de coefficients et le biquad ANSI réels d'ESP-DSP, à la place
-du biquad assembleur Xtensa. Ces tests ne remplacent pas l'écoute sur la carte.
+`glide_test.cpp` checks for smooth transition of filter coefficients, tracking of fractional heights, and first sample continuity during a mono glide with velocity change. The actual engine is rendered in the simple audio and stereo graph paths, and the final level is checked. `host` files replace hard declarations. The filter uses the real ANSI biquad and coefficient generators from ESP-DSP, instead of the Xtensa assembler biquad. These tests do not replace listening on the card.
 
-`cmd /c firmware\tests\run-preset-bank-test.cmd` valide les 40 JSON et leurs
-ressources avec Node, puis rend chacun cinq secondes dans le moteur réel :
-note seule, accord/jeu mono, relâchement et queues d’effets. Les empreintes
-PCM, le cache, les erreurs de chargement, les limites de taille et les trois
-oscillateurs des basses/leads sont vérifiés. Le rendu doit être non silencieux
-et ne contenir aucun échantillon à pleine échelle. Les fixtures C++ sont
-générées depuis les fichiers JSON exacts de la banque dans `build`.
+`cmd /c firmware\tests\run-preset-bank-test.cmd` validates the 40 JSONs and their assets with Node, then renders each one for five seconds in the real engine: single note, mono chord/playing, release, and effects tails. PCM checksums, cache, load errors, size limits and all three bass/lead oscillators are checked. The render should be non-silent and contain no full-scale samples. C++ fixtures are generated from the exact bank JSON files in `build`.
 
-`cmd /c firmware\tests\run-reverb-test.cmd` vérifie le DSP Reverb et son
-intégration au moteur (huit voix, chaîne stéréo et queues après Note Off).
-`node editor/tests/reverb.test.mjs` valide le graphe, les limites mono/stéréo,
-les paramètres/CV/MIDI Learn et les exports/imports. Les tests DSP sur PC
-ne mesurent pas la charge audio ni la bande passante PSRAM de la carte.
+`cmd /c firmware\tests\run-reverb-test.cmd` checks the DSP Reverb and its integration with the engine (eight voices, stereo and tails after Note Off). `node editor/tests/reverb.test.mjs` validates the graph, mono/stereo limits, parameters/CV/MIDI Learn and exports/imports. PC DSP testing does not measure the audio load or PSRAM bandwidth of the card.
 
-`node editor/tests/resources.test.mjs` vérifie les budgets RAM 8/16 Mio,
-les buffers partagés et conservés, les marges et pics de chargement, la
-fragmentation, les coûts CPU calibrés, la polyphonie/unisson, les refus
-d’ajout et la sérialisation des échanges USB avec la télémétrie.
+`node editor/tests/resources.test.mjs` checks 8/16 MiB RAM budgets, shared and retained buffers, loading margins and peaks, fragmentation, calibrated CPU costs, polyphony/unison, addition refusals and serialization of USB exchanges with telemetry.
 
-`cmd /c firmware\tests\run-insert-effects-test.cmd` vérifie Decimator,
-Bitcrusher, Compressor et TB-303 : cadence entre blocs, niveaux signés,
-bypass exact, compression liée L/R et release, comparaison au noyau MIT
-Open303 original, stabilité/atténuation, huit voix, effets communs et bit
-CV 63. Le script compile les deux fichiers amont de référence uniquement
-sur PC. `node editor/tests/insert-effects.test.mjs` vérifie les paramètres,
-les formats de ports, les modulations et le transport des patches.
+`cmd /c firmware\tests\run-insert-effects-test.cmd` checks Decimator, Bitcrusher, Compressor and TB-303: cadence between blocks, signed levels, exact bypass, L/R linked compression and release, comparison to the original MIT Open303 kernel, stability/attenuation, eight voices, common effects and CV 63 bit. The script compiles the two upstream reference files only on PC. `node editor/tests/insert-effects.test.mjs` checks parameters, port formats, modulations and patch transport.
 
-`cmd /c firmware\tests\run-catalog-writer-test.cmd` vérifie la sérialisation
-progressive du catalogue avec cJSON réel, la fusion des métadonnées, le
-catalogue vide et le refus de dépassement du buffer.
+`cmd /c firmware\tests\run-catalog-writer-test.cmd` checks progressive catalog serialization with real cJSON, metadata merging, empty catalog and buffer overflow refusal.
 
-`cmd /c firmware\tests\run-audio-input-test.cmd` vérifie le vrai moteur avec
-INPUT : chemin sec exact dans le même bloc sans MIDI, canal L uniquement,
-niveau et lissage, mélange à huit voix, TB-303 et queues Reverb. Le contrôleur
-RX portable vérifie le bloc le plus récent, le travail borné, le silence sur
-underrun/lecture invalide, la reprise après erreur et les transitions exclusives
-entre live, pause et enregistrement, y compris les refus du pilote.
-`node editor/tests/audio-input.test.mjs` contrôle les ports, le routage,
-les limites/CV/MIDI Learn, les fichiers portables, le coût CPU indépendant
-de Voices et le blocage d’envoi vers un ancien firmware dans l’interface réelle.
-Ces tests n’émulent pas les DMA, le codec ni la latence physique.
+`cmd /c firmware\tests\run-audio-input-test.cmd` checks the real engine with INPUT: exact dry path in the same block without MIDI, L channel only, level and smoothing, eight-voice mixing, TB-303 and Reverb tails. The portable RX controller checks for the most recent block, bounded work, silence on underrun/invalid play, error recovery, and exclusive transitions between live, pause, and record, including driver rejections. `node editor/tests/audio-input.test.mjs` controls ports, routing, limits/CV/MIDI Learn, portable files, Voices independent CPU cost, and block sending to old firmware in the actual interface. These tests do not emulate DMA, codec or physical latency.
 
-`cmd /c firmware\tests\run-speaker-test.cmd` teste les transitions du vrai
-séquenceur WM8960 avec un bus simulé : activation/rampes, changements L/R,
-extinction, préservation des registres casque/ADC/horloges et des bits réservés,
-protection thermique, panne sur chacune des onze écritures d’activation,
-panne pendant une rampe, bus définitivement absent, borne des tentatives,
-verrouillage et reprise par Off explicite. Il vérifie les indices Settings/Save
-et rend la page réelle avec la police LCD dans quatre PPM sous `build`.
-Il ne mesure ni SPKVDD, ni le courant du HP, ni les transitoires analogiques.
+`cmd /c firmware\tests\run-speaker-test.cmd` tests the transitions of the real WM8960 sequencer with a simulated bus: activation/ramps, L/R changes, extinction, preservation of headphone/ADC/clock registers and reserved bits, thermal protection, failure on each of the eleven activation writes, failure during a ramp, bus permanently absent, retry terminal, locking and recovery by explicit Off. It checks the Settings/Save hints and renders the actual page with LCD font in four PPM under `build`. It does not measure SPKVDD, HP current, or analog transients.
