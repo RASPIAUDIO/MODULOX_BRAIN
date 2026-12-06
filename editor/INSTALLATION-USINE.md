@@ -1,69 +1,34 @@
-# Installation complète du firmware usine
+# Complete installation of factory firmware
 
-Le panneau Firmware contient une action distincte **Installation firmware
-usine…**, utilisable dans Chrome/Edge, avec le même serveur local ou le ZIP
-Windows hors ligne. Python n'est pas nécessaire dans le navigateur. La copie
-locale d'esptool-js et l'image complète sont incluses dans la distribution.
+The Firmware panel contains a separate action **Factory Firmware Installation…**, usable in Chrome/Edge, with the same local server or offline Windows ZIP. Python is not needed in the browser. The local copy of esptool-js and the full image are included in the distribution.
 
-Cette action remplace **la flash complète (16 ou 32 Mio selon le modèle)** du Modulox : bootloader, table
-des partitions, versions de firmware, patches, samples, formes d'onde et réglages.
-Elle reproduit le contenu du modèle d'usine fourni. Les données présentes sur
-la carte cible sont perdues ; le retour arrière A/B ne permet pas de les retrouver.
-Les fichiers de patches sauvegardés sur l'ordinateur restent disponibles.
+This action replaces **the complete flash (16 or 32 MiB depending on the model)** of the Modulox: bootloader, partition table, firmware versions, patches, samples, waveforms and settings. It reproduces the contents of the supplied factory model. The data on the target card is lost. A/B backspace cannot find them. Patch files saved on the computer remain available.
 
-## Parcours
+<a name="parcours"></a>
 
-1. Sauvegarder sur l'ordinateur les patches à conserver.
-2. Ouvrir **Installation firmware usine…** et lire les avertissements.
-3. Débrancher l’USB, maintenir l’encodeur argenté enfoncé, rebrancher la fiche
-   USB-C en haut au milieu, puis relâcher l’encodeur. [Voir le geste en GIF](modulox-boot.gif).
-4. Cliquer **Identifier le Modulox en BOOT** et choisir son port de programmation.
-5. L'éditeur identifie d'abord le modèle par ses mémoires et son type de bus,
-   puis charge uniquement l'image correspondante et la contrôle (taille,
-   SHA-256, partitionnement, sélection de démarrage et descripteur du firmware).
-   Il accepte les configurations connues 16/8 Mio et 32/16 Mio, et refuse les
-   configurations inconnues, le démarrage sécurisé, un compteur de chiffrement
-   non nul ou une sécurité qu'il ne peut pas vérifier. Jusqu'ici, aucun octet
-   de flash n'est écrit.
-6. Vérifier la MAC affichée, cocher l'acceptation du remplacement complet, puis
-   saisir **EFFACER**. Cliquer **Effacer et installer l'image usine**.
-7. L'éditeur écrit à l'adresse zéro en conservant les paramètres d'en-tête de
-   l'image. Comme le fichier couvre toute la flash, celle-ci est remplacée,
-   sans commande d'effacement préalable distincte. Il vérifie ensuite le digest
-   MD5 de l'ensemble sur la carte, attendu dans le manifeste validé avec le binaire.
-8. Après vérification, appuyer sur RESET sans BOOT si nécessaire, puis utiliser
-   **Connecter en USB** dans l'éditeur pour contrôler le démarrage et la version.
+## Course
 
-La programmation ne peut pas être annulée après son lancement. La fermeture
-du dialogue est bloquée pendant l'opération ; le navigateur demande confirmation
-avant de quitter l'onglet. Une interruption après le début de l'écriture peut
-laisser une carte non démarrable : la remettre en BOOT et relancer cette
-installation complète. La récupération A/B ordinaire reste une autre action.
+1. Save the patches to keep on the computer.
+2. Open **Factory firmware installation…** and read the warnings.
+3. Unplug the USB, hold down the silver encoder, reconnect the USB-C plug at the top middle, then release the encoder. [See the gesture in GIF](modulox-boot.gif).
+4. Click **Identify the Modulox in BOOT** and choose its programming port.
+5. The editor first identifies the model by its memories and bus type, then loads only the corresponding image and checks it (size, SHA-256, partitioning, boot selection and firmware descriptor). It accepts known configurations 16/8 MiB and 32/16 MiB, and refuses unknown configurations, secure boot, a non-zero encryption counter, or security that it cannot verify. So far no flash bytes are written.
+6. Check the displayed MAC, check the acceptance of complete replacement, then enter **DELETE**. Click **Erase and install factory image**.
+7. The editor writes to address zero while retaining the image header settings. As the file covers the entire flash, it is replaced, without a separate prior erase command. It then checks the MD5 digest of the assembly on the card, expected in the manifest validated with the binary.
+8. After checking, press RESET without BOOT if necessary, then use **Connect via USB** in the editor to check the boot and version.
 
-Pour programmer plusieurs cartes, refaire l'identification et la confirmation
-pour chaque Modulox. Le texte EFFACER et la case ne sont jamais conservés d'une
-carte à la suivante. Aucune eFuse ni adresse MAC matérielle n'est écrite.
+Scheduling cannot be canceled after it is started. Closing the dialog is blocked during the operation. The browser asks for confirmation before leaving the tab. An interruption after the start of writing can leave a card unbootable: put it back in BOOT and restart this complete installation. Ordinary A/B fetch remains another action.
 
-## Image fournie et publication
+To program several cards, repeat the identification and confirmation for each Modulox. The DELETE text and box are never carried over from one card to the next. No eFuse or hardware MAC addresses are written.
 
-L'image 16/8 conservée est la copie complète vérifiée du modèle, firmware 1.2.0
-confirmé sur A et 1.1.0 confirmé sur B, avec ses données. Ce n'est pas un binaire
-d'application destiné au bouton normal **Mettre à jour**.
+<a name="image-fournie-et-publication"></a>
 
-L'image 32/16 est reconstruite depuis sa compilation et les ressources des
-40 presets d'usine. Elle inclut son bootloader octal, ses deux slots de mise
-à jour et sa partition samples de 26 Mio. Son premier démarrage doit être
-validé sur matériel avant de l'employer en série. Voir `MODELES-MATERIELS.md`
-dans le ZIP ou `firmware/BOARDS.md` dans le dépôt.
+## Provided image and publication
 
-`python firmware/tools/publish_factory.py <dossier-export-complet>` publie
-`editor/dist/factory/latest.json` et `modulox-usine-<version>.bin`. Le script
-vérifie le SHA-256 de l'export et son partitionnement et exige une source
-confirmée, non chiffrée et vérifiée contre sa flash. Les métadonnées publiques
-ne contiennent ni MAC source, ni port, ni chemin de machine. Republier ces deux
-fichiers ensemble et reconstruire le ZIP avec `editor/build-offline.ps1`.
+The 16/8 image retained is the complete verified copy of the model, firmware 1.2.0 confirmed on A and 1.1.0 confirmed on B, with its data. This is not an application binary intended for the normal **Update** button.
 
-Les tests vérifient validation des images, contrôles matériels, consentement,
-absence de toute écriture pendant l'identification, effacement logique de
-l'ensemble des 16 ou 32 Mio, vérification et nettoyage USB. Les parcours destructifs
-sont testés avec un chargeur simulé ; le modèle n'est pas reflashé automatiquement.
+Image 32/16 is reconstructed from its compilation and the resources of the 40 factory presets. It includes its octal bootloader, its two update slots and its 26 MB samples partition. Its first startup must be validated on hardware before using it in series. See `MODELES-MATERIELS.md` in the ZIP or `firmware/BOARDS.md` in the repository.
+
+`python firmware/tools/publish_factory.py <dossier-export-complet>` publishes `editor/dist/factory/latest.json` and `modulox-usine-<version>.bin`. The script checks the SHA-256 of the export and its partitioning and requires a confirmed source, unencrypted and verified against its flash. Public metadata does not contain source MAC, ports, or machine paths. Republish these two files together and rebuild the ZIP with `editor/build-offline.ps1`.
+
+The tests check image validation, hardware checks, consent, absence of any writing during identification, logical erasure of all 16 or 32 MiB, USB verification and cleaning. Destructive runs are tested with a simulated magazine. The model is not reflashed automatically.

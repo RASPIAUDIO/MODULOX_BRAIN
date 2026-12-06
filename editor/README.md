@@ -1,704 +1,297 @@
-# Éditeur de patches Modulox
+# Modulox Patch Editor
 
-## Configurateur Web
+<a name="configurateur-web"></a>
 
-Ouvrir [le configurateur Modulox](https://raspiaudio.com/modulox/configurateur/)
-dans Chrome ou Edge, brancher le Modulox en USB et cliquer sur **Connecter en
-USB**. Le navigateur demande de choisir le port. Les patches, les samples et
-les mises à jour transitent directement entre le navigateur et le Modulox.
+## Web Configurator
 
-Le drapeau en haut ouvre le menu des langues. Le configurateur utilise par
-défaut la langue du navigateur si elle est disponible, ou le français. Une
-langue choisie dans le menu est conservée dans le navigateur. Le ZIP hors ligne
-inclut aussi les traductions et les drapeaux.
+Open [the Modulox configurator](https://raspiaudio.com/modulox/configurateur/) in Chrome or Edge, connect the Modulox via USB and click on **Connect via USB**. The browser asks to choose the port. Patches, samples and updates pass directly between the browser and Modulox.
 
-Ouvrir **Clavier** en bas de la page et cliquer sur **Activer le MIDI** pour
-jouer le patch chargé sur le Modulox. Autoriser le MIDI dans Chrome ou Edge,
-puis jouer avec les touches affichées, à la souris, au doigt ou avec le clavier
-de l’ordinateur. Le son sort du Modulox. Le canal 1 convient aux patches en
-mode Omni. Pour un patch réglé sur un canal précis, choisir ce canal dans le
-tiroir.
-Garder une touche enfoncée prolonge la note. Activer **Maintien** pour que
-les notes continuent après avoir relâché les touches. Rejouer une note
-l’arrête. Désactiver **Maintien** relâche toutes les notes maintenues.
+The flag at the top opens the language menu. The configurator uses the browser language by default if available, or French. A language chosen in the menu is kept in the browser. The offline ZIP also includes translations and flags.
 
-Dans **Écran du Modulox**, choisir **Émulateur bêta**, le modèle (32/16 Mio
-ou 16/8 Mio) et le firmware (1.8.0-dev, 1.7.0-dev.1 ou 1.3.3), puis cliquer sur
-**Démarrer**. Le clavier en bas s’ouvre au démarrage. Le son sort de
-l’ordinateur. **Brancher un clavier MIDI** permet de jouer avec un clavier
-externe. La molette et les flèches font aussi tourner l’encodeur de la façade.
+Open **Keyboard** at the bottom of the page and click on **Enable MIDI** to play the patch loaded on the Modulox. Allow MIDI in Chrome or Edge, then play with the displayed keys, mouse, finger, or computer keyboard. The sound comes out of the Modulox. Channel 1 is suitable for Omni mode patches. For a patch set to a specific channel, choose that channel in the drawer. Holding a key down prolongs the note. Enable **Hold** so that notes continue after releasing the keys. Playing a note again stops it. Turn off **Hold** to release all held notes.
 
-Pour essayer un autre build A/B de Modulox Brain 2.0, choisir le modèle
-correspondant et sélectionner son `.bin` d’application dans **Binaire
-facultatif**. Le navigateur conserve la mémoire virtuelle de chaque firmware.
-**Arrêter**, puis **Réinitialiser la mémoire**, remet ce firmware à l’état usine.
-La prise audio d’entrée est silencieuse pendant la bêta. Voir le
-[code du noyau et sa procédure de compilation](emulator/README.md).
+Under **Modulox screen**, choose **Emulator beta**, the model (32/16 MiB or 16/8 MiB) and the firmware (1.8.0-dev, 1.7.0-dev.1 or 1.3.3), then click on **Start**. The keyboard at the bottom opens at startup. Sound comes from the computer. **Connect a MIDI keyboard** allows you to play with an external keyboard. You can turn the virtual encoder with the scroll wheel or arrow keys.
 
-Pour publier l’éditeur, lancer `node editor/build-web.mjs` depuis la racine,
-puis servir le contenu de `editor/dist/` en HTTPS. Ce script prépare l’index
-des presets et les deux exemples avec les fichiers déjà présents dans le
-dépôt. Le serveur doit servir les modules `.mjs` comme JavaScript et rediriger
-l’adresse du dossier vers sa version avec une barre oblique finale.
+To try another A/B build of Modulox Brain 2.0, choose the corresponding model and select its application `.bin` in **Optional firmware file**. The browser maintains the virtual memory of each firmware. **Stop**, then **Reset memory**, returns this firmware to factory state. The audio input jack is silent during beta. See the [emulator core and its build instructions](emulator/README.md).
 
-Pour reprendre un patch personnel du lanceur Windows, exporter le fichier
-`.modulox.json` depuis l’éditeur local, puis l’ouvrir dans le configurateur
-Web. La sélection du dossier et les brouillons du navigateur sont propres
-à chaque adresse.
+To publish the editor, launch `node editor/build-web.mjs` from the root, then serve the content of `editor/dist/` over HTTPS. This script prepares the preset index and the two examples with the files already present in the repository. The server should serve `.mjs` modules as JavaScript and redirect the folder address to its version with a trailing slash.
 
-## Lanceur Windows hors ligne
+To use a personal Windows launcher patch, export the `.modulox.json` file from the local editor, then open it in the web configurator. Folder selection and browser drafts are specific to each address.
 
-Le panneau Firmware propose aussi **Installation firmware usine…** pour
-programmer une carte neuve ou réinitialiser complètement un Modulox en BOOT.
-Cette action remplace ses 16 Mio, après identification et confirmation explicite.
-L'image est incluse hors ligne. Voir [INSTALLATION-USINE.md](INSTALLATION-USINE.md).
+<a name="lanceur-windows-hors-ligne"></a>
 
-Sous Windows, double-cliquer sur `lancer.cmd` ou taper `.\lancer.cmd` dans
-PowerShell depuis le dossier `editor`. Le lanceur utilise Windows PowerShell,
-démarre un petit serveur local masqué puis ouvre automatiquement Chrome (ou
-Edge) dans une fenêtre d’application. Python et Node.js ne sont pas nécessaires.
-Internet n’est pas nécessaire : tout est servi depuis `http://127.0.0.1:8765/`.
-`arreter.cmd` arrête le serveur ; fermer uniquement le navigateur le laisse
-disponible en arrière-plan. Un nouveau lancement réutilise la même instance.
+## Offline Windows Launcher
 
-Pour distribuer la version Windows autonome, exécuter
-`powershell -NoProfile -ExecutionPolicy Bypass -File editor/build-offline.ps1`
-depuis la racine. Le ZIP `editor/releases/Modulox-Windows-offline.zip` contient
-l’application, les 40 presets, les ressources, les lanceurs et une notice.
-L’utilisateur extrait le ZIP et double-clique sur `lancer.cmd`, sans droits
-administrateur ni moteur de serveur supplémentaire à installer. Le navigateur
-Chrome ou Edge doit déjà être installé. Le lanceur ne modifie pas la stratégie
-d’exécution PowerShell du système ; son option s’applique au processus lancé.
+The Firmware panel also offers **Install factory firmware…** to program a new card or completely reset a Modulox in BOOT. This action replaces its 16 MiB, after identification and explicit confirmation. The image is included offline. See [Factory installation guide](INSTALLATION-USINE.md).
 
-Le serveur autonome utilise les sockets .NET, liés uniquement à l’adresse
-de boucle locale. Il sert une liste limitée de fichiers et n’accepte pas
-d’écriture de patches. Le bouton d’arrêt passe par une session locale dédiée.
-Ne pas lancer en même temps un autre serveur sur le port 8765.
-Pour les développeurs, `python editor/serve.py` et `node editor/serve.mjs`
-restent disponibles ; ils n’ouvrent pas automatiquement le navigateur.
+On Windows, double-click `lancer.cmd` or type `.\lancer.cmd` in PowerShell from the `editor` folder. The launcher uses Windows PowerShell, starts a small, hidden local server and then automatically opens Chrome (or Edge) in an application window. Python and Node.js are not required. Internet is not necessary: everything is served from `http://127.0.0.1:8765/`. `arreter.cmd` stops the server. Just closing the browser leaves it available in the background. A new launch reuses the same instance.
 
-## Créer et transférer un patch
+To distribute the standalone Windows version, run `powershell -NoProfile -ExecutionPolicy Bypass -File editor/build-offline.ps1` from root. ZIP `editor/releases/Modulox-Windows-offline.zip` contains the application, 40 presets, resources, launchers and instructions. The user extracts the ZIP and double-clicks `lancer.cmd`, without administrator rights or additional server engines to install. You must already have Chrome or Edge browser installed. The launcher does not modify the system's PowerShell execution policy. Its option applies to the launched process.
 
-1. Dans **Patches**, cliquer sur **Nouveau patch** ou sélectionner un patch
-   dans la banque et cliquer sur **Configurer**. Un seul patch reste en cours
-   d’édition. L’onglet **Éditeur** permet de le retrouver.
-2. Dans **Câblage**, déposer les modules dans le graphe ou cliquer sur leur
-   nom dans la palette.
-   Déplacer un module par son titre. Pour câbler, faire glisser un port de
-   sortie vers un port d’entrée, ou cliquer sur les deux ports l’un après
-   l’autre. Chaque entrée accepte un seul câble. L’inspecteur permet de
-   retirer les câbles et de modifier les paramètres du module sélectionné.
-3. Relier le graphe à la **Sortie**, puis connecter le port USB de
-   l’application Modulox, par exemple COM7. **Envoyer au Modulox** enregistre
-   le patch en flash. Appuyer sur l’encodeur du synthé pour ouvrir **Patches**,
-   puis choisir le patch et valider avec le bouton central.
-4. **Relire le Modulox** actualise la banque tout en conservant l’édition
-   en cours. **Remplacer sur le Modulox** met à jour le patch d’origine,
-   même après un changement de nom. Un envoi réussi ferme l’édition.
-5. **Enregistrer dans mon dossier** écrit un vrai fichier `.modulox.json`
-   sur l’ordinateur, avec le patch, ses formes d’onde et samples.
-   **Mes patches → Choisir mon dossier de patches** permet de choisir ce dossier.
-   Les anciens patches du navigateur restent accessibles dans **Mes patches**.
-6. **Supprimer** retire le patch sélectionné du Modulox après confirmation.
-   La suppression et le remplacement des patches d’usine demandent le
-   firmware avec la capacité USB `patchManagement`. Après une suppression,
-   recharger un patch sur le synthé avant d’utiliser sa sauvegarde physique.
+The standalone server uses .NET sockets, bound only to the local loopback address. It serves a limited list of files and does not support patch writing. The shutdown button goes through a dedicated local session. Do not launch another server on port 8765 at the same time. For developers, `python editor/serve.py` and `node editor/serve.mjs` remain available. They do not automatically open the browser.
 
-**Modules** ouvre ou replie la palette, fermée par défaut pour garder de la place
-au graphe. Six familles permettent de choisir les modules : **Generators**
-(Osc, Sampler, FM4, Granulizer, Noise, Sub), **Effects** (Filter, TB-303, Disto, Decimator, Bitcrusher, Compressor,
-Ring Mod, Wavefolder), **Time effects** (Delay, Reverb, Chorus, Rotary),
-**Modulation** (ADSR, Env, LFO et utilitaires CV), **MIDI & Clock** (MIDI,
-Clock, Arpeggiator) et **Routing** (Mix, VCA, Pan et conversions stéréo).
-Seule la famille sélectionnée est affichée ; le clic, le glisser-déposer et
-les compteurs d'instances restent disponibles. La vue
-**Paramètres** rassemble les réglages dans des panneaux par module.
-Le panneau **Firmware** de l’accueil lit la version du Modulox, compare la
-version disponible et permet la mise à jour USB A/B, avec confirmation et
-vérification du redémarrage. **Choisir un fichier** permet une installation
-hors ligne. Les anciens Modulox doivent d’abord être migrés une fois vers le
-partitionnement A/B. Voir [la procédure firmware](../firmware/UPDATES.md).
+<a name="créer-et-transférer-un-patch"></a>
 
-La surface de câblage mesure au moins 1 800 pixels en hauteur et se parcourt
-avec le défilement vertical. Déplacer des modules vers le bas agrandit la
-surface automatiquement, avec une réserve de 300 pixels sous les modules.
+## Create and transfer a patch
 
-L’éditeur lit les paramètres et leurs valeurs par défaut via le catalogue
-USB. Les anciens firmwares restent compatibles en lecture avec le
-catalogue intégré. Le firmware de l’éditeur est requis pour l’écriture.
+1. In **Patches**, click on **New patch** or select a patch in the bank and click on **Configure**. Only one patch remains being edited. The **Editor** tab allows you to find it.
+2. In **Wiring**, drop the modules in the graph or click on their name in the palette. Move a module by its title. To wire, drag an output port to an input port, or click on both ports one after the other. Each input accepts a single cable. The inspector allows you to remove cables and modify the parameters of the selected module.
+3. Connect the graph to **Output**, then connect the USB port of the Modulox application, for example COM7. **Send to Modulox** saves the patch in flash. Press the synth encoder to open **Patches**, then choose the patch and validate with the central button.
+4. **Read patches from Modulox** updates the bank while keeping the open patch intact. **Replace on Modulox** updates the original patch, even after a name change. A successful submission closes the patch editor.
+5. **Save to my folder** writes a real `.modulox.json` file to the computer, with the patch, its waveforms and samples. **My patches → Choose my patches folder** allows you to choose this folder. Old browser patches remain accessible in **My patches**.
+6. **Delete** removes the selected patch from Modulox after confirmation. Removing and replacing factory patches requires firmware with USB capability `patchManagement`. After a deletion, reload a patch on the synth before using its Save control on the device.
 
-La banque accepte 16 patches au total, exemples d’usine compris. Un patch
-peut contenir jusqu’à trois Osc, trois LFO et trois Pan, ainsi que les autres
-modules selon les limites de la palette. Les câbles orange sont mono ; les
-câbles turquoise transportent L/R. Les boucles de rétroaction sont refusées.
+**Modules** opens or folds the palette, closed by default to save space for the graph. Six families allow you to choose the modules: **Generators** (Osc, Sampler, FM4, Granulizer, Noise, Sub), **Effects** (Filter, TB-303, Disto, Decimator, Bitcrusher, Compressor, Ring Mod, Wavefolder), **Time effects** (Delay, Reverb, Chorus, Rotary), **Modulation** (ADSR, Env, LFO and CV utilities), **MIDI & Clock** (MIDI, Clock, Arpeggiator) and **Routing** (Mix, VCA, Pan and stereo conversions). Only the selected family is displayed. Click, drag and drop, and instance counters remain available. The **Parameters** view groups the settings into panels by module. The **Firmware** reception panel reads the Modulox version, compares the available version and allows the USB A/B update, with confirmation and verification of the restart. **Choose a file** allows offline installation. Old Modulox must first be migrated once to A/B partitioning. See [firmware procedure](../firmware/UPDATES.md).
 
-## Écran du Modulox
+The wiring surface is at least 1,800 pixels high and can be scrolled vertically. Moving modules down automatically enlarges the surface, with a reserve of 300 pixels under the modules.
 
-Connecter le Modulox en USB et ouvrir **Écran du Modulox**. L’onglet affiche
-les mêmes menus et réglages que l’écran physique. Utiliser **Menu**, les
-flèches et **Valider** comme sur la façade. Cliquer sur l’encodeur pour
-l’enfoncer, ou le tourner avec la molette, les flèches du clavier quand il
-a le focus, ou les boutons **−** et **+**. Les gestes effectués sur la façade
-se reflètent aussi dans le navigateur.
+The editor reads the parameters and their default values via the USB catalog. Old firmware remains read compatible with the integrated catalog. Editor firmware is required for writing.
 
-La fonction est disponible à partir du firmware 1.3.3 sur les modèles
-16/8 Mio et 32/16 Mio.
+The bank supports 16 patches in total, including factory samples. A patch can contain up to three Oscs, three LFOs and three Pans, as well as other modules depending on the palette limits. Orange cables are mono. Turquoise cables carry L/R. Feedback loops are denied.
 
-## Banque de patches sur le serveur
+<a name="écran-du-modulox"></a>
 
-La banque comprend **40 presets** : 9 basses, 8 leads, 7 nappes, 8 claviers,
-6 FX et 2 percussions. Le détail des sons figure dans [PRESETS.md](PRESETS.md).
-Les basses et leads emploient trois oscillateurs VA. Les autres familles
-utilisent aussi FM4, tables AKWF, bruit, Ring Mod, Wavefolder et Granulizer.
-Les formes d’onde et textures nécessaires sont chargées automatiquement
-depuis le serveur dans les bibliothèques du navigateur, puis envoyées avec
-le patch par USB. Aucune importation manuelle de WAV n’est nécessaire.
+## Modulox screen
 
-**Presets d’usine** liste les fichiers JSON du
-dossier `editor/dist/presets`. Les lanceurs Python et Node découvrent ces
-fichiers à chaque ouverture de la liste. Après une mise à jour du serveur,
-relancer le lanceur et actualiser la page. Cliquer sur un nom ouvre une copie
-dans l’éditeur ; **Envoyer au Modulox** permet ensuite de la transférer.
-Les fichiers du serveur sont conservés indépendamment du navigateur.
+Connect the Modulox via USB and open **Modulox screen**. The tab displays the same menus and settings as the physical screen. Use **Menu**, arrows and **Confirm** as on the physical device. Click on the encoder to push it in, or turn it with the wheel, the arrows on the keyboard when it has focus, or the buttons **−** and **+**. Changes made on the physical controls are also reflected in the browser.
 
-Premier essai : **VA Iron Bass**, basse VA mono à trois oscillateurs
-(deux carrés désaccordés et un triangle à l’octave inférieure), filtre
-passe-bas quatre pôles avec enveloppe dédiée, ADSR d’amplitude et distorsion
-douce dosée à 60 %. Sortie centrée, glide legato de 65 ms.
-Essayer autour de MIDI 36–48. Sans module MIDI, le clavier et les enveloppes
-sont routés implicitement par le moteur. Aucun WAV ni sample externe requis.
-Ce patch utilise les fonctions VA du firmware récent. La banque serveur
-peut dépasser les 16 emplacements du Modulox ; le transfert en flash reste
-limité à 16 patches simultanés.
+The function is available from firmware 1.3.3 on 16/8 MiB and 32/16 MiB models.
 
-## Patches personnels : fichiers sur l’ordinateur
+<a name="banque-de-patches-sur-le-serveur"></a>
 
-Dans **Mes patches**, choisir **Choisir mon dossier de patches**. Chrome ou
-Edge affiche le sélecteur de dossiers et demande l’accès en lecture/écriture.
-Ce choix appartient à chaque utilisateur. Le navigateur mémorise la référence
-du dossier ; **Actualiser** redemande l’accès si l’autorisation a expiré.
-Un hébergement public doit utiliser HTTPS ; l’adresse locale `127.0.0.1`
-convient également.
+## Patch bank on the server
 
-**Enregistrer dans mon dossier** crée une nouvelle copie, sans remplacer les
-fichiers existants. Le fichier `.modulox.json` contient le graphe, les réglages,
-le MIDI Learn, la disposition et le PCM de chaque ressource nécessaire.
-Il reste utilisable si les données du navigateur sont effacées. Le dossier
-choisi n’est jamais envoyé au serveur : les serveurs ne fournissent que
-l’application et les presets d’usine. Aucun compte ni service de stockage
-distant n’est nécessaire.
+The bank includes **40** presets: 9 basses, 8 leads, 7 pads, 8 keyboards, 6 FX and 2 percussions. The details of the sounds are in [PRESETS.md](PRESETS.md). The basses and leads employ three VA oscillators. The other families also use FM4, AKWF tables, noise, Ring Mod, Wavefolder and Granulizer. The necessary waveforms and textures are automatically loaded from the server into the browser libraries, then sent with the patch via USB. No manual WAV import is necessary.
 
-**Mes patches** liste les fichiers `.modulox.json` du dossier. Cliquer sur un
-fichier ouvre une copie dans l’éditeur. **Importer un fichier** ouvre aussi
-un fichier provenant d’un autre ordinateur ; il n’est pas modifié. Pour
-enregistrer ses changements, utiliser **Enregistrer dans mon dossier**.
-**Exporter un fichier** télécharge la même sauvegarde complète, même si le
-navigateur ne propose pas de sélecteur de dossiers.
+**Factory Presets** lists the JSON files in the `editor/dist/presets` folder. The Python and Node launchers discover these files each time the list is opened. After updating the server, restart the launcher and refresh the page. Clicking on a name opens a copy in the editor; **Send to Modulox** then transfers it. Server files are maintained independently of the browser.
 
-Les ressources sont vérifiées par SHA-256 avant importation. Les fichiers
-incomplets ou corrompus sont refusés et ne remplacent pas le patch en cours.
-Un graphe en cours de construction peut être sauvegardé sur disque, mais
-l’envoi USB exige toujours un graphe complet et valide. Les anciens JSON
-simples sont acceptés ; leurs ressources externes doivent déjà être présentes
-dans les bibliothèques du navigateur.
+First test: **VA Iron Bass**, mono VA bass with three oscillators (two detuned squares and a triangle at the lower octave), four-pole low-pass filter with dedicated envelope, amplitude ADSR and soft distortion set to 60%. Centered output, 65 ms legato glide. Try around MIDI 36–48. Without a MIDI module, the keyboard and envelopes are implicitly routed by the engine. No WAV or external samples required. This patch uses VA functions from recent firmware. The server bank can exceed the 16 Modulox slots. Flash transfer remains limited to 16 simultaneous patches.
 
-Le navigateur conserve encore le brouillon de travail et les bibliothèques
-utilisées pendant l’édition. Cela ne remplace pas l’enregistrement sur disque.
-Les anciennes sauvegardes restent sous **Anciennes sauvegardes du navigateur** :
-ouvrir chaque patch, puis l’enregistrer dans le dossier pour le convertir.
-Si une ressource existe uniquement sur le Modulox, connecter celui-ci permet
-de la lire par USB avant l’enregistrement. Si elle manque, la sauvegarde
-échoue explicitement plutôt que produire un fichier incomplet.
+<a name="patches-personnels--fichiers-sur-lordinateur"></a>
 
-Vérification : `node editor/tests/patch-files.test.mjs` teste l’aller-retour
-des 40 presets et de leur PCM, les fichiers corrompus, les brouillons et
-les erreurs d’écriture disque sans écrasement de fichiers existants.
-`node editor/tests/personal-folder.test.mjs` vérifie les actions de l’interface,
-les autorisations du dossier et l’absence de requêtes HTTP personnelles.
+## Personal patches: files on the computer
 
-## Réglages et modulation
+In **My patches**, choose **Choose my patches folder**. Chrome or Edge displays the folder picker and asks for read/write access. This choice is up to each user. The browser memorizes the folder reference; **Refresh** re-requests access if the permission has expired. A public hosting must use HTTPS. The local address `127.0.0.1` is also suitable.
 
-**Réglages du patch** ouvre les réglages Voices, Volume et MIDI Ch. Fine et
-PWM se trouvent dans l’inspecteur de chaque Osc. Pour utiliser un LFO, déposer
-le module, puis relier sa sortie bleue aux entrées bleues des Osc, du Filter
-ou de la Sortie. Sur un oscillateur, PWM agit avec la forme Square.
+**Save to my folder** creates a new copy, without overwriting existing files. The `.modulox.json` file contains the graph, settings, MIDI Learn, layout and PCM of each necessary resource. It remains usable if browser data is cleared. The chosen folder is never sent to the server: the servers only provide the application and factory presets. No accounts or remote storage services are required.
 
-Un patch peut employer jusqu’à trois LFO et deux modules **Env**. Les
-sorties de modulation bleues se relient aux entrées bleues. Le module
-**MIDI** expose Pitch, Velocity, Gate et Trigger sur les ports violets.
-Relier les ports de même nom. Avec ce module, câbler Pitch aux Osc qui
-doivent suivre le clavier et Trigger aux LFO qui doivent redémarrer à
-chaque note. **Delay**, **Chorus** et **Rotary** se câblent dans la chaîne
-stéréo ; ils peuvent se suivre et se mélanger à un chemin sec.
+**My Patches** lists the `.modulox.json` files in the folder. Clicking on a file opens a copy in the editor. **Import a file** also opens a file from another computer. It is not modified. To save your changes, use **Save to my folder**. **Export File** downloads the same full backup, even if the browser does not offer a folder chooser.
 
-## Formes d’onde Wavekids
+Resources are verified by SHA-256 before import. Incomplete or corrupt files are rejected and do not replace the current patch. A graph under construction can be saved to disk, but USB sending always requires a complete and valid graph. Plain old JSON is accepted. Their external resources must already be present in the browser's libraries.
 
-L’onglet **Waveforms** ouvre la bibliothèque de cycles. Depuis l’éditeur,
-**Waveforms du patch** permet aussi d’affecter des formes au patch.
-Cliquer sur **Importer des WAV** et sélectionner
-un ou plusieurs fichiers WAV mono PCM 16 bits contenant chacun un cycle.
-L’importateur rééchantillonne les cycles à 1 024 points par interpolation
-linéaire avec raccord de boucle et conserve le gain du WAV. Cliquer sur le
-nom pour afficher la courbe, puis cocher les formes à mettre dans le patch.
-**Ajouter les résultats au patch** ajoute les WAV filtrés jusqu’à la limite
-de 125. La bibliothèque reste dans ce navigateur.
+The browser still retains the working draft and libraries used during editing. This does not replace recording to disk. Old saves remain under **Old browser saves**: Open each patch, then save it to the folder for conversion. If a resource exists only on the Modulox, connecting it allows it to be read via USB before recording. If it is missing, the backup explicitly fails rather than producing an incomplete file.
 
-Choisir ensuite une des formes ajoutées dans la liste **Wave** d’un
-oscillateur. **Envoyer au Modulox** transfère les cycles manquants puis
-le patch. Pour une forme déjà présente sur le Modulox, son aperçu peut se
-télécharger à la demande dans l’éditeur.
+Verification: `node editor/tests/patch-files.test.mjs` tests the round trip of the 40 presets and their PCM, corrupted files, drafts and disk write errors without overwriting existing files. `node editor/tests/personal-folder.test.mjs` checks interface actions, folder permissions, and the absence of personal HTTP requests.
+
+<a name="réglages-et-modulation"></a>
+
+## Adjustments and modulation
+
+**Patch Settings** opens the Voices, Volume and MIDI Ch settings. Fine and PWM can be found in the inspector of each Osc. To use an LFO, remove the module, then connect its blue output to the blue inputs of Osc, Filter or Output. On an oscillator, PWM acts with the Square form.
+
+A patch can use up to three LFOs and two **Env** modules. The blue modulation outputs connect to the blue inputs. The **MIDI** module exposes Pitch, Velocity, Gate and Trigger on the purple ports. Connect ports with the same name. With this module, wire Pitch to the Osc which must follow the keyboard and Trigger to the LFO which must restart with each note. **Delay**, **Chorus** and **Rotary** wire into the stereo. They can follow each other and mix with a dry path.
+
+<a name="formes-donde-wavekids"></a>
+
+## Wavekids Waveforms
+
+The **Waveforms** tab opens the cycle library. From the editor, **Waveforms of patch** also allows you to assign shapes to the patch. Click on **Import WAVs** and select one or more 16-bit PCM mono WAV files, each containing one cycle. The importer resamples the cycles to 1024 points using linear interpolation with loop splicing and retains the WAV gain. Click on the name to display the curve, then check the shapes to put in the patch. **Add results to patch** adds filtered WAVs up to the limit of 125. The library remains in this browser.
+
+Then choose one of the forms added in the list **Wave** of an oscillator. **Send to Modulox** transfers the missing cycles then the patch. For a shape already present on the Modulox, its preview can be downloaded on demand in the editor.
 
 ## Sampler
 
-1. Dans **Samples**, importe tes WAV ou clique sur **Importer les démos
-   Sampbrain2**. Le navigateur les convertit en PCM mono 16 bits à 44,1 kHz
-   et les conserve dans sa bibliothèque locale. Chaque sample peut occuper
-   jusqu’à 1 Mio après conversion, soit environ 11,9 secondes.
-2. Dans **Câblage**, ajoute un **Sampler**, relie sa sortie via **Pan** ou **Stereo** à **Sortie**, ou
-   au reste du graphe, puis choisis un fichier dans **Sample**. Un patch
-   peut contenir jusqu’à trois Sampler.
-3. **Root** fixe la note racine MIDI, **Pitch** et **Fine** transposent la
-   lecture, et **Start** et **End** définissent la tranche en pourcentage.
-   **One-shot** joue la tranche jusqu’au bout, **Gate** suit la note et
-   **Loop** boucle tant que la note est tenue. **Drum** joue la tranche à
-   hauteur fixe sur la seule note Root. **MIDI Ch** vaut 0 pour Omni.
-4. Envoie le patch au Modulox. Les fichiers absents sont envoyés
-   automatiquement. **Stocker sur le Modulox** permet aussi de transférer
-   un sample individuellement depuis la bibliothèque.
+1. In **Samples**, import your WAVs or click on **Import Sampbrain2 demos**. The browser converts them to 16-bit mono PCM at 44.1 kHz and stores them in its local library. Each sample can occupy up to 1 MiB after conversion, or approximately 11.9 seconds.
+2. In **Wiring**, add a **Sampler**, connect its output via **Pan** or **Stereo** to **Output**, or the rest of the graph, then choose a file in **Sample**. A patch can contain up to three Samplers.
+3. **Root** sets the MIDI root note, **Pitch** and **Fine** transpose the playback, and **Start** and **End** set the percentage slice. **One-shot** plays the slice to the end, **Gate** follows the note and **Loop** loops as long as the note is held. **Drum** plays the slice at fixed pitch on the single Root note. **MIDI Ch** is 0 for Omni.
+4. Sends the patch to Modulox. Missing files are sent automatically. **Store on Modulox** also allows you to transfer a sample individually from the library.
 
-Sur le Modulox, le premier écran du Sampler regroupe **Sample, Play, Start
-et End**. L’encodeur modifie la commande sélectionnée ; le bouton central
-déclenche Play ou le MIDI Learn sur Start/End. Deux traits sur la courbe
-indiquent la tranche : vert au début, orange à la fin. La courbe reste en
-cache pendant ces réglages. Les pages suivantes regroupent Root/Pitch/Fine/
-Level, puis Mode/MIDI Ch. La sauvegarde de la tranche reste explicite avec
-Save patch, comme les autres paramètres.
-5. Choisis le patch sur le Modulox. Ses samples sont chargés en PSRAM avant
-   la lecture et les buffers sont partagés si plusieurs Sampler du patch
-   pointent vers le même fichier.
+On the Modulox, the first Sampler screen includes **Sample, Play, Start and End**. The encoder modifies the selected command. The central button triggers Play or MIDI Learn to Start/End. Two lines on the curve indicate the slice: green at the beginning, orange at the end. The curve remains cached during these adjustments. The following pages group Root/Pitch/Fine/Level, then Mode/MIDI Ch. Saving the slice remains explicit with Save patch, like the other parameters.
+5. Choose the patch on the Modulox. Its samples are loaded into PSRAM before playback and the buffers are shared if several Samplers in the patch point to the same file.
 
-## INPUT : entrée micro en direct (1.7.0-dev, validation locale)
+<a name="input--entrée-micro-en-direct-170-dev-validation-locale"></a>
 
-Dans **Modules → Generators**, **INPUT** expose le canal mono gauche de
-l’entrée audio/micro du Modulox, comme l’enregistreur. Il fonctionne sans
-note MIDI et une seule fois pour tout le patch, même à huit voix. **Level**
-règle son niveau de 0 à 100 %, avec une transition sur un bloc.
+## INPUT: Live mic input (1.7.0-dev, local commit)
 
-Exemples : **INPUT → TB-303 → Stereo → Sortie**, ou
-**INPUT → Stereo → Reverb → Sortie**. Stereo ou Pan convertit le signal
-mono avant un effet stéréo. Pour moduler son amplitude, utiliser un VCA
-avec un LFO ou un contrôle global. Un ADSR audio ou une enveloppe par voix
-ne se place pas après cette source commune. Level accepte MIDI Learn.
+In **Modules → Generators**, **INPUT** exposes the left mono channel of the Modulox audio/mic input, like the recorder. It works without MIDI notes and only once for the entire patch, even with eight voices. **Level** adjusts its level from 0 to 100%, with a one-block transition.
 
-Le patch `examples/INPUT-Reverb.json` est prêt à ouvrir via **Importer un
-fichier**. Cette version reste locale : installer le firmware `1.7.0-dev`
-du bon modèle via le panneau Firmware de l’éditeur local avant l’envoi.
-Un appareil équipé d’un ancien firmware laisse préparer le patch, mais
-l’envoi d’INPUT reste bloqué jusqu’à la mise à jour.
+Examples: **INPUT → TB-303 → Stereo →** Output, or **INPUT → Stereo → Reverb →** Output. Stereo or Pan converts the mono signal before a stereo effect. To modulate its amplitude, use a VCA with an LFO or global control. An audio ADSR or a per-voice envelope is not placed after this common source. Level supports MIDI Learn.
 
-RX fonctionne à 44,1 kHz avec les mêmes horloges I2S que la sortie. Le
-traitement utilise des blocs de 32 frames (environ 0,73 ms), sans nouvelle
-file audio ni accès flash. La lecture live ne bloque pas ; après un retard,
-les blocs anciens sont abandonnés pour reprendre le plus récent. Une absence
-de données produit du silence, sans répéter le bloc précédent. La latence
-totale inclut les DMA, le codec et les effets ; elle reste à mesurer sur carte.
+Patch `examples/INPUT-Reverb.json` is ready to open via **Import file**. This version remains local: install the `1.7.0-dev` firmware of the correct model via the Firmware panel of the local editor before sending. A device equipped with old firmware allows the patch to be prepared, but the sending of INPUT remains blocked until the update.
 
-L’enregistrement suspend la restitution live pendant la prise et la
-sauvegarde. Changer de patch, suspendre l’audio ou lancer une mise à jour
-arrête RX ; la reprise repart d’une file fraîche. Aucun buffer PSRAM
-supplémentaire n’est alloué pour INPUT. L’écoute et les transitions matérielles
-restent à valider avant publication.
+RX operates at 44.1kHz with the same I2S clocks as the output. Processing uses blocks of 32 frames (approximately 0.73 ms), without new audio file or flash access. Live playback does not block. After a delay, the old blocks are abandoned to resume the most recent one. An absence of data produces silence, without repeating the previous block. Total latency includes DMA, codec and effects. It remains to be measured on hardware.
+
+Recording suspends live playback while recording and saving. Changing patches, pausing audio, or initiating an update stops RX. The recovery is off to a fresh start. No additional PSRAM buffer is allocated for INPUT. Listening and material transitions remain to be validated before publication.
 
 ## Granulizer
 
-Ajoute un **Granulizer** dans **Câblage**, choisis un fichier dans **Sample**
-et relie sa sortie au graphe. Il partage la bibliothèque et les buffers PSRAM
-du Sampler. Sur le Modulox, l’écran **Sample / Play** affiche la forme
-d’onde, permet de changer de fichier et de l’écouter. **Save patch**
-mémorise le choix.
+Add a **Granulizer** in **Wiring**, choose a file in **Sample** and connect its output to the graph. It shares the Sampler's library and PSRAM buffers. On the Modulox, the **Sample / Play** screen displays the waveform, allows you to change files and listen to it. **Save patch** stores the choice.
 
-**Start** et **End** délimitent la zone de lecture. **Size** règle la durée
-d’un grain, **Density** le nombre de départs par seconde, **Speed** le
-balayage de la zone et **Spray** la dispersion des départs. À **Speed = 0**,
-le balayage est fixe. Une vitesse négative inverse le balayage.
-**Window** propose Hann, Triangle et Rect. **Pitch** transpose les grains
-et **Level** règle leur niveau. Chaque réglage a une entrée CV utilisable
-avec un LFO ou une enveloppe. Le moteur limite le recouvrement à huit grains
-simultanés par voix.
+**Start** and **End** delimit the reading area. **Size** adjusts the duration of a grain, **Density** the number of starts per second, **Speed ** the scanning of the area and **Spray** the dispersion of the starts. At **Speed = 0**, scanning is fixed. A negative speed reverses the sweep. **Window** offers Hann, Triangle and Rect. **Pitch** transposes the grains and **Level** adjusts their level. Each setting has a CV input usable with an LFO or envelope. The engine limits overlap to eight simultaneous grains per voice.
 
-## Horloge, arpégiateur et contrôles
+<a name="horloge-arpégiateur-et-contrôles"></a>
 
-Dans **Réglages du patch**, choisir **Clock** parmi Internal, USB, DIN ou
-Sync jack. **BPM** règle le tempo interne. **Run** autorise la lecture.
-**Jack PPQN** fixe le nombre d’impulsions par noire pour le jack physique
-(1, 2, 4 ou 24, valeur initiale 2). **Clock loss** choisit l’arrêt ou la
-poursuite au dernier tempo quand une source externe disparaît. Les horloges
-USB et DIN sont indépendantes du canal de notes et suivent Start, Stop,
-Continue et Song Position Pointer. En absence de transport MIDI, les
-impulsions reçues lancent la synchronisation.
+## Clock, Arpeggiator and Controls
 
-Le **LFO** et le **Delay** proposent **Sync** et **Division**. Le LFO conserve
-sa fréquence libre quand Sync est désactivé. **Phase** décale son cycle.
-Le temps du Delay est limité à deux secondes, y compris en synchro.
+In **Patch Settings**, choose **Clock** from Internal, USB, DIN or Sync jack. **BPM** sets the internal tempo. **Run** authorizes reading. **Jack PPQN** sets the number of pulses per quarter note for the physical jack (1, 2, 4 or 24, initial value 2). **Clock loss** chooses to stop or continue at the last tempo when an external source disappears. USB and DIN clocks are independent of the note channel and follow Start, Stop, Continue and Song Position Pointer. In the absence of MIDI transport, the pulses received start synchronization.
 
-Le module **Clock** expose des sorties vertes Trigger, Reset et Run.
-Trigger suit sa Division, Reset marque le redémarrage et Run indique que
-le transport tourne. Les entrées Trigger et Reset acceptent des impulsions,
-et Run se branche sur une entrée Run. Le Trigger du module MIDI peut aussi
-déclencher les utilitaires ou réinitialiser un LFO.
+The **LFO** and **Delay** feature **Sync** and **Division**. The LFO maintains its free frequency when Sync is deactivated. **Phase** shifts its cycle. The Delay time is limited to two seconds, including in sync.
 
-**Arpeggiator** mémorise les notes tenues et produit un arpège Up, Down,
-Up-down, Played ou Random. Régler Division, Gate et Octaves, puis câbler ses
-sorties Pitch et Velocity sur les oscillateurs. Sans entrée Trigger câblée,
-il utilise l’horloge commune. Le routage des notes s’applique au patch entier.
-Le réglage On permet de retrouver le jeu direct.
-Quand Trigger est câblé, Division est grisée dans l’éditeur et masquée sur
-le Modulox : chaque impulsion reçue fait avancer l’arpège. Débrancher Trigger
-rétablit la division mémorisée. Les câbles Reset et Run ne la désactivent pas.
+The **Clock** module exposes green Trigger, Reset, and Run outputs. Trigger follows its Division, Reset marks the restart and Run indicates that the transport is running. The Trigger and Reset inputs accept pulses, and Run plugs into a Run input. The MIDI module Trigger can also trigger utilities or reset an LFO.
 
-**S&H** mémorise son entrée CV **Value** à chaque Trigger et conserve cette
-valeur. **Random** produit une valeur aléatoire à chaque Trigger, avec Depth
-et Offset. **Gain/Offset** transforme l’amplitude et le centre d’une CV.
-**Slew** limite sa vitesse de montée et de descente, avec Rise et Fall.
-Les sorties CV peuvent se câbler à Value ou aux entrées de paramètres
-bleues. Les boucles sont refusées. Une chaîne alimentée par une enveloppe
-est évaluée séparément pour chaque voix et se destine aux paramètres
-des voix plutôt qu’aux effets communs.
+**Arpeggiator** memorizes held notes and produces an Up, Down, Up-down, Played or Random arpeggio. Set Division, Gate and Octaves, then wire its Pitch and Velocity outputs to the oscillators. Without a wired Trigger input, it uses the common clock. Note routing applies to the entire patch. The On setting allows you to return to direct play. When Trigger is wired, Division is grayed out in the editor and hidden on the Modulox: each pulse received advances the arpeggio. Disconnecting Trigger restores the stored division. The Reset and Run cables do not disable it.
 
-## Synthèse VA : unisson, jeu et nouvelles briques
+**S&H** memorizes its CV **Value** entry at each Trigger and retains this value. **Random** produces a random value at each Trigger, with Depth and Offset. **Gain/Offset** transforms the amplitude and center of a CV. **Slew** limits its rise and fall speed, with Rise and Fall. CV outputs can be wired to Value or blue parameter inputs. Loops are refused. An envelope-fed chain is evaluated separately for each voice and is intended for voice parameters rather than common effects.
 
-Chaque **Osc** dispose de **Unison** (1 à 4 oscillations), **Detune**
-(écart maximal en cents, réparti symétriquement) et **Mix**. À 1, le son
-simple est conservé. À partir de 2, Mix dose le son simple et la couche
-d’oscillations désaccordées ; Level règle l’ensemble. La couche est moyennée
-pour garder une marge de niveau. Cela ne change pas le gain des voix MIDI.
-Sur le Modulox, les trois pages sont Wave/PWM, Pitch/Fine/Level, puis
-Unison/Detune/Mix.
+<a name="synthèse-va--unisson-jeu-et-nouvelles-briques"></a>
 
-La carte **Jeu** de l’onglet Paramètres correspond à la page **Play** dans
-Settings sur le Modulox. **Poly** utilise Voices ; **Mono** utilise une voix
-et donne priorité à la dernière note tenue. Relâcher cette note revient à
-la précédente encore tenue, y compris entre USB et DIN. **Glide** propose
-Off, Always et Legato ; **Glide time** va de 0 à 2000 ms. Le temps est celui
-du trajet complet, quelle que soit la distance entre les notes. Legato
-nécessite un chevauchement des notes. **Retrigger** relance les enveloppes
-et les sources lors des transitions liées en mono ; désactivé, il conserve
-leur progression. L’horloge et le retrigger explicite des LFO restent
-indépendants. Le glide agit aussi sur les notes générées par l’arpégiateur.
-En polyphonie, chaque voix part de sa dernière hauteur connue ; la première
-note d’une voix part directement à la bonne hauteur.
+## VA synthesis: unison, play modes, and modules
 
-| Module | Utilisation |
+Each **Osc** has **Unison** (1 to 4 oscillations), **Detune** (maximum cent deviation, symmetrically distributed) and **Mix**. At 1, the simple sound is preserved. From 2, Mix doses the simple sound and the layer of detuned oscillations. Level regulates everything. The layer is averaged to keep a level margin. This does not change the gain of MIDI voices. On the Modulox, the three pages are Wave/PWM, Pitch/Fine/Level, then Unison/Detune/Mix.
+
+The **Play** card in the Settings tab corresponds to the **Play** page in Settings on the Modulox. **Poly** uses Voices; **Mono** uses one voice and gives priority to the last note held. Releasing this note returns to the previous one still held, including between USB and DIN. **Glide** offers Off, Always and Legato; **Glide time** ranges from 0 to 2000 ms. The time is that of the entire journey, regardless of the distance between the notes. Legato requires overlapping notes. **Retrigger** retriggers envelopes and sources during mono-linked transitions. Disabled, it retains their progress. The clock and the explicit retrigger of the LFOs remain independent. The glide also acts on the notes generated by the arpeggiator. In polyphony, each voice starts from its last known pitch. The first note of a voice goes directly to the correct pitch.
+
+| Module | Use |
 | --- | --- |
-| Noise | Bruit blanc par voix, Level modulable et entrée MIDI Velocity. |
-| Sub | Sinus, carré ou triangle, à -1 ou -2 octaves ; Pitch/Level modulables et entrées MIDI. Suit le glide. |
-| VCA | Entrée audio, entrée CV Gain et entrée MIDI Velocity. Level fixe le maximum et Depth dose l’action de Gain. |
-| Ring Mod | Deux entrées audio obligatoires, multipliées ; Mix modulable revient à la première entrée à 0 %. |
-| Wavefolder | Drive, Symmetry et Mix modulables ; suppression du continu après le repliement. |
+| Noise | White noise per voice, adjustable level and MIDI Velocity input. |
+| Sub | Sine, square or triangle, at -1 or -2 octaves. Pitch and Level support modulation. The module takes MIDI input and follows glide. |
+| VCA | Audio input, CV Gain input and MIDI Velocity input. Level sets the maximum and Depth controls the action of Gain. |
+| Ring Mod | Two mandatory audio inputs, multiplied. Mix supports modulation. At 0% the output is the first input. |
+| Wavefolder | Drive, Symmetry, and Mix support modulation. Removes DC offset after folding. |
 
-Pour une amplitude ADSR modulaire, relier **Osc → VCA → Pan → Sortie**, **Env →
-Gain du VCA**, puis **MIDI Gate → Env Gate** si le patch contient un module
-MIDI/Arpeggiator. Mettre Env Depth à 100 % pour exploiter toute l’amplitude.
-Le relâchement de cette enveloppe continue après Note Off, même sans module
-ADSR audio. Un LFO bipolaire peut fermer le VCA sur sa partie négative :
-ajuster son Level/Depth ou ajouter Gain/Offset pour obtenir une CV positive.
+For a modular ADSR amplitude, connect **Osc → VCA → Pan → Output**, **Env → VCA gain**, then **MIDI Gate → Env Gate** if the patch contains a module MIDI/Arpeggiator. Set Env Depth to 100% to exploit the full amplitude. The release of this envelope continues after Note Off, even without an audio ADSR module. A bipolar LFO can close the VCA on its negative part: adjust its Level/Depth or add Gain/Offset to obtain a positive CV.
 
-Le traitement reste à 44,1 kHz, sans suréchantillonnage des non-linéarités.
-Les réglages élevés de Wavefolder ou les multiplications de fréquences
-élevées peuvent produire de l’aliasing. L’éditeur permet la préparation
-hors connexion, et bloque l’envoi de ces fonctions vers un ancien firmware.
+Processing remains at 44.1 kHz, without oversampling of nonlinearities. High Wavefolder settings or high frequency multiplications can produce aliasing. The editor allows offline preparation, and blocks the sending of these functions to old firmware.
 
-## Stéréo
+<a name="stéréo"></a>
 
-La Sortie reçoit un signal **stéréo L/R**. Les canaux restent indépendants
-jusqu’au codec. Les ports indiquent leur format, les câbles stéréo sont
-turquoise, et seuls les ports de format compatible sont proposés pendant
-le câblage. Les nouveaux patches utilisent le format version 3.
+## Stereo
 
-| Module | Entrées → sortie | Fonction |
+The Output receives a **stereo L/R** signal. The channels remain independent up to the codec. Ports indicate their format, stereo cables are turquoise, and only compatible format ports are offered during cabling. New patches use version 3 format.
+
+| Module | Inputs → output | Function |
 | --- | --- | --- |
-| Pan | Mono → stéréo | Pan de -100 % (gauche) à +100 % (droite), plus Level. Les deux sont modulables. Loi à puissance constante, centre à -3 dB par canal. Jusqu’à trois Pan. |
-| Stereo | L/Mono et R mono → stéréo | L/Mono seul est dupliqué sans atténuation ; avec R, assemble deux sources distinctes. |
-| Mono | Stéréo → mono | Moyenne de L et R pour rejoindre un filtre ou un autre traitement mono. |
-| Stereo Mix | Trois stéréo → stéréo | Somme les deux canaux avec les gains In 1–3 et la même réserve de niveau que Mix. |
-| Chorus | Stéréo → stéréo | Rate 0,05–8 Hz, Depth et Mix modulables ; les deux canaux utilisent des phases différentes. |
-| Delay | Stéréo → stéréo | Modes Mono, Stereo et Ping-pong, Time L/R et divisions indépendantes. |
-| Rotary | Stéréo → stéréo | Deux rotors avec modulation de délai, d’amplitude et de position ; Slow/Fast, Transition, Depth et Mix. |
+| Pan | Mono → stereo | Pan from -100% (left) to +100% (right), plus Level. Both support modulation. Constant power law, center at -3 dB per channel. Up to three Pans. |
+| Stereo | L/Mono and R mono → stereo | L/Mono alone is duplicated without attenuation. With R, assembles two distinct sources. |
+| Mono | Stereo → mono | Average of L and R to join a filter or other mono processing. |
+| Stereo Mix | Three stereo → stereo | Sums the two channels with In 1–3 gains and the same headroom as Mix. |
+| Chorus | Stereo → stereo | Rate 0.05–8 Hz, Depth and Mix adjustable. The two channels use different phases. |
+| Delay | Stereo → stereo | Mono, Stereo and Ping-pong modes, Time L/R and independent divisions. |
+| Rotary | Stereo → stereo | Dual rotors with delay, amplitude and position modulation. Slow/Fast, Transition, Depth and Mix. |
 
-Un premier patch peut suivre **Osc → Filter → ADSR → Pan → Chorus → Delay
-→ Rotary → Sortie**. Pour garder un son centré identique sur les deux
-canaux, utiliser **Stereo** plutôt que Pan. Pour revenir à un effet mono,
-passer par Mono, puis refaire une conversion explicite vers la stéréo.
+A first patch can follow **Osc → Filter → ADSR → Pan → Chorus → Delay → Rotary → Output**. To keep the same centered sound on both channels, use **Stereo** rather than Pan. To return to a mono effect, go through Mono, then do an explicit conversion to stereo.
 
-Dans Delay, **Time L** correspond à l’ancien paramètre Time. **Link On**
-lie les deux temps et divisions ; **Link Off** permet de régler **Time R**
-et **Division R** séparément. Sync utilise les divisions et l’horloge
-commune, avec une limite de deux secondes par canal. Mono renvoie les mêmes
-répétitions des deux côtés en conservant le signal sec stéréo. Stereo
-traite les deux canaux séparément. Ping-pong injecte le signal dans la ligne
-gauche, puis les répétitions passent alternativement à droite et à gauche.
+In Delay, **Time L** corresponds to the old Time parameter. **Link On** links the two beats and divisions; **Link Off** allows you to set **Time R** and **Division R** separately. Sync uses splits and the common clock, with a limit of two seconds per channel. Mono returns the same repeats on both sides while retaining the stereo dry signal. Stereo processes the two channels separately. Ping-pong injects the signal into the left line, then the repetitions alternately pass to the right and left.
 
-Rotary conserve son mouvement entre les notes. **Transition** est la
-constante d’inertie du moteur : le passage Slow/Fast est progressif, sans
-réinitialiser la phase. Slow et Fast sont affichés en Hz sur le Modulox ;
-dans l’éditeur, une valeur de 100 correspond à 1 Hz. Speed, Depth et Mix
-sont modulables. Le signal traité simule une cabine commune à partir de la
-somme L/R ; le signal sec conserve sa stéréo.
+Rotary maintains its movement between notes. **Transition** is the motor inertia constant: the Slow/Fast transition is progressive, without resetting the phase. Slow and Fast are displayed in Hz on the Modulox. In the editor, a value of 100 corresponds to 1 Hz. Speed, Depth and Mix are adjustable. The processed signal simulates a common cabin from the L/R sum. The dry signal retains its stereo sound.
 
-Chorus, Delay et Rotary sont communs à toutes les voix. Les modules placés
-après eux sont aussi communs. Les enveloppes et commandes par voix doivent
-donc agir avant ces effets ; utiliser un LFO ou une modulation globale
-après. Une branche sèche peut être mélangée aux effets avec Stereo Mix.
+Chorus, Delay and Rotary are common to all voices. The modules placed after them are also common. Envelopes and voice commands must therefore act before these effects. Use an LFO or global modulation afterwards. A dry branch can be mixed into effects with Stereo Mix.
 
-Les anciens patches restent lisibles par le firmware. L’éditeur insère un
-convertisseur Stereo visible lors de leur ouverture et préserve leurs
-réglages et leurs identifiants de remplacement. Les imports de samples
-restent en mono ; Pan permet de les positionner dans le nouveau graphe.
+Old patches remain readable by the firmware. The editor inserts a Stereo converter visible when they open and preserves their settings and replacement identifiers. Sample imports remain in mono. Pan allows you to position them in the new graph.
 
-## FM4 et couplage des oscillateurs
+<a name="fm4-et-couplage-des-oscillateurs"></a>
 
-**FM4** est une source mono à quatre opérateurs sinusoïdaux, avec huit
-architectures inspirées du YM2612. Il possède ses propres enveloppes : un
-premier patch peut simplement relier **FM4 → Pan → Sortie**. Avec un module
-MIDI dans le patch, relier Pitch et Velocity à FM4, et Trigger si l’on veut
-réinitialiser les phases à chaque déclenchement.
+## FM4 and oscillator coupling
 
-Algorithm choisit le routage, illustré dans l’onglet Paramètres. Depth règle
-la profondeur de modulation, Feedback la réinjection de l’opérateur 1, puis
-Level, Pitch et Fine règlent la sortie et l’accordage. Chaque opérateur a
-son Ratio (0,5 puis 1 à 16), son Level et son ADSR. Modifier l’enveloppe d’un
-modulateur fait évoluer le timbre ; celle d’un porteur règle son amplitude.
-Pitch, Depth, Feedback et Level acceptent une modulation CV. Les trente
-paramètres sont sauvegardés dans le patch et accessibles au MIDI Learn.
-Sur le Modulox, ils sont répartis entre les pages générales et deux pages
-par opérateur.
+**FM4** is a mono source with four sinusoidal operators, with eight architectures inspired by the YM2612. It has its own envelopes: a first patch can simply connect **FM4 → Pan → Output**. With a MIDI module in the patch, connect Pitch and Velocity to FM4, and Trigger if you want to reset the phases at each trigger.
 
-Le premier **Osc** gagne aussi un paramètre **FM**, de 0 (désactivé) à
-100 %. Il utilise le signal du deuxième Osc comme modulateur de phase,
-avant son Level : mettre le deuxième Osc à Level 0 permet de l’utiliser
-uniquement comme modulateur. Il peut rester sans câble audio ; le moteur
-le calcule automatiquement avant le premier. Ses réglages de forme d’onde,
-Pitch, Fine, PWM et Unison déterminent la modulation. FM accepte aussi
-une entrée CV. Ce réglage n’est disponible que si le patch contient les
-deux oscillateurs ; un nouveau firmware est nécessaire pour le transfert.
+Algorithm chooses routing, shown in the Settings tab. Depth adjusts the modulation depth, Feedback the feedback from operator 1, then Level, Pitch and Fine adjust the output and tuning. Each operator has its Ratio (0.5 then 1 to 16), its Level and its ADSR. Modifying the envelope of a modulator changes the timbre. That of a wearer regulates its amplitude. Pitch, Depth, Feedback and Level accept CV modulation. The thirty parameters are saved in the patch and accessible to MIDI Learn. On the Modulox, they are divided between general pages and two pages per operator.
 
-La synthèse utilise la modulation de phase à la cadence audio. FM4 reprend
-les architectures à quatre opérateurs, avec des ADSR classiques : il ne
-reproduit pas exactement le YM2612 et n’importe pas les SysEx DX7. Comme
-les autres sources, il fonctionne à 44,1 kHz sans suréchantillonnage ; les
-ratios et profondeurs élevés peuvent produire de l’aliasing.
+The first **Osc** also gains a parameter **FM**, from 0 (disabled) to 100%. It uses the signal from the second Osc as a phase modulator, before its Level: setting the second Osc to Level 0 allows it to be used only as a modulator. It can remain without an audio cable. The engine automatically calculates it before the first. Its Waveform, Pitch, Fine, PWM and Unison settings determine the modulation. FM also accepts a CV input. This setting is only available if the patch contains both oscillators. New firmware is required for the transfer.
 
-## Enregistrer et récupérer un sample
+Synthesis uses phase modulation at the audio rate. FM4 uses four-operator architectures, with classic ADSRs: it does not exactly reproduce the YM2612 and does not import the SysEx DX7. Like the other sources, it operates at 44.1 kHz without oversampling. High ratios and depths can produce aliasing.
 
-Sur le Modulox, ouvrir **Menu → Samples**. Cette bibliothèque est disponible
-pour tous les patches, même sans Sampler. Les boutons extérieurs choisissent
-Sample, Play, Record ou Delete. Sur Sample, tourner l’encodeur parcourt la flash ;
-la courbe et le nom apparaissent. Sur Play, le bouton central écoute le
-sample brut. Sur Record, il lance une prise depuis l’entrée physique gauche
-du codec ; un second appui l’arrête, sinon elle se termine à cinq secondes.
+<a name="enregistrer-et-récupérer-un-sample"></a>
 
-La prise est en mono 16 bits à 44,1 kHz. Avant la sauvegarde, 30 ms sont
-coupées au début et 170 ms à la fin pour retirer les bruits de boutons,
-puis un fondu de 2 ms est appliqué à chaque bord et le pic est normalisé
-au maximum du PCM 16 bits. Une prise très courte conserve au moins sa
-moitié ; le silence reste silencieux. Une capture complète de cinq
-secondes donne donc environ 4,80 secondes sauvegardées.
+## Record and retrieve a sample
 
-Le moteur est suspendu pendant la capture et la sauvegarde. Le message
-**Traitement en cours** apparaît sur l’écran pendant cette étape, même
-si l’on a quitté le menu Samples. Attendre sa disparition avant de couper
-l’alimentation. La prise devient automatiquement
-le sample sélectionné et reçoit un nom `enregistrement1`, `enregistrement2`,
-etc. Elle est ensuite disponible dans les sélecteurs du Sampler et du
-Granulizer. Les données identiques sont dédupliquées par leur hash.
-Si l’écriture échoue, **Retry** réessaie avec la prise conservée en PSRAM ;
-un redémarrage perd cette prise non sauvegardée. Retry conserve la coupe
-et la normalisation déjà effectuées, sans les appliquer une deuxième fois.
+On the Modulox, open **Menu → Samples**. This library is available for all patches, even without Sampler. The outer buttons choose Sample, Play, Record, or Delete. On Sample, turning the encoder cycles through the flash. The curve and the name appear. On Play, the center button listens to the raw sample. On Record, it launches a take from the left physical input of the codec. A second press stops it, otherwise it ends at five seconds.
 
-Dans l’onglet **Samples** de l’éditeur, la connexion USB et le bouton
-**Actualiser les samples du Modulox** lisent toute la bibliothèque flash,
-y compris les prises qui ne sont utilisées dans aucun patch. La courbe se
-charge automatiquement à la sélection et reste en cache pour la session.
-Avec le nouveau firmware, seul un aperçu léger est transmis ; un ancien
-firmware utilise le PCM en mémoire temporaire. Cela ne crée pas de copie
-dans la bibliothèque locale. Cliquer **Lire depuis le Modulox** pour l’ajouter à la
-bibliothèque locale, l’écouter ou l’exporter en WAV. **Renommer** enregistre
-le nouveau nom sur le Modulox si le sample y est présent et connecté, et
-dans la copie locale si elle existe. Le nom ne change pas l’identifiant
-ni les connexions des patches. Les noms matériels sont limités à 31
-caractères ASCII ; les accents sont translittérés.
+The jack is 16-bit mono at 44.1 kHz. Before saving, 30ms is cut at the start and 170ms at the end to remove button noise, then a 2ms fade is applied to each edge and the peak is normalized to the maximum of 16-bit PCM. A very short take retains at least half of it. Silence remains silent. A full five second capture therefore results in approximately 4.80 seconds saved.
 
-Pour supprimer un sample de la flash : sur le Modulox, choisir **Delete**,
-puis appuyer deux fois sur le bouton central. Les boutons extérieurs
-annulent la confirmation. Dans l’éditeur, sélectionner le sample puis
-cliquer **Supprimer du Modulox** et confirmer. Le firmware refuse la
-suppression si un patch sauvegardé ou le patch actuellement chargé utilise
-ce sample. Dans ce cas, le remplacer et sauvegarder le patch d’abord.
+Engine hangs during capture and save. The message **Processing** appears on the screen during this step, even if you have left the Samples menu. Wait for it to disappear before turning off the power. The take automatically becomes the selected sample and is given a name `enregistrement1`, `enregistrement2`, etc. It is then available in the Sampler and Granulizer selectors. Identical data is deduplicated by its hash. If the write fails, **Retry** retries with the socket retained in PSRAM. A reboot loses this unsaved take. Retry keeps the cut and normalization already done, without applying them a second time.
 
-La suppression du Modulox conserve une éventuelle copie locale. La petite
-croix à droite de la ligne supprime uniquement cette copie du navigateur.
-Si un brouillon ou un patch local utilise le sample, l’éditeur en conserve
-une copie locale avant de l’enlever du Modulox, pour permettre un futur
-transfert. Le bouton de suppression en flash demande le nouveau firmware.
+In the **Samples** tab of the editor, the USB connection and the Modulox **** Refresh Samples button read the entire flash library, including takes that are not used in any patch. The curve loads automatically upon selection and remains cached for the session. With the new firmware, only a slight preview is transmitted. Old firmware uses PCM in temporary memory. This does not create a copy in the local library. Click** Play from Modulox **to add it to the local library, listen to it or export it to WAV.** Rename ** saves the new name on the Modulox if the sample is present and connected to it, and in the local copy if it exists. The name does not change the patch identifier or connections. Hardware names are limited to 31 ASCII characters. Accents are transliterated.
 
-Ces commandes demandent le nouveau firmware. Un transfert USB déjà en
-cours empêche le démarrage d’une prise ; pendant la capture/sauvegarde,
-les nouvelles commandes USB demandent d’attendre. Actualiser les samples
-ne remplace pas le patch en cours d’édition.
+To delete a sample from the flash: on the Modulox, choose **Delete**, then press the central button twice. The outer buttons cancel the confirmation. In the editor, select the sample then click **Delete from Modulox** and confirm. The firmware refuses deletion if a saved patch or the currently loaded patch uses this sample. In this case, replace it and save the patch first.
+
+Deleting Modulox keeps a possible local copy. The little cross to the right of the line only removes this copy from the browser. If a local draft or patch uses the sample, the editor keeps a local copy of it before removing it from the Modulox, to allow for future transfer. The delete button in flash asks for the new firmware.
+
+These commands request the new firmware. A USB transfer already in progress prevents a socket from starting. During capture/save, new USB commands ask to wait. Refreshing samples does not replace the patch currently being edited.
 
 ## Reverb
 
-Le firmware 1.4.0 ajoute Reverb dans la palette : une entrée et une sortie
-stéréo, avec Decay, Damping, Pre-delay, Width et Mix. Pour une source mono,
-insérer Stereo ou Pan avant Reverb. Le module est commun aux voix ; les
-enveloppes Env par voix ne peuvent pas le moduler. Les cinq paramètres
-acceptent une modulation globale et MIDI Learn. Sur un ancien firmware,
-le patch reste éditable mais son envoi demande une mise à jour.
+Firmware 1.4.0 adds Reverb to the palette: a stereo input and output, with Decay, Damping, Pre-delay, Width and Mix. For a mono source, insert Stereo or Pan before Reverb. The module is common to voices. Env envelopes per voice cannot modulate it. All five parameters support global modulation and MIDI Learn. On old firmware, the patch remains editable but sending it requires an update.
 
-## Budget RAM et CPU (firmware 1.5.0)
+<a name="budget-ram-et-cpu-firmware-150"></a>
 
-La barre **RAM / CPU** suit le Modulox connecté. **Ressources…** détaille les
-coûts du projet. Hors ligne, choisir 8 ou 16 Mio permet une simulation ;
-la RAM libre simulée n'est pas une mesure de l'appareil. Avec le firmware
-1.5.0, les mesures sont actualisées toutes les deux secondes pendant l'édition.
-La SRAM interne est indiquée séparément de la PSRAM.
+## RAM and CPU budget (firmware 1.5.0)
 
-Le calcul soustrait au heap PSRAM libre les nouveaux samples uniques et
-les buffers d'effets qui ne sont pas déjà réservés. Les samples identiques
-entre Sampler/Granulizer ne sont comptés qu'une fois dans le nouveau patch.
-Les buffers de l'ancien patch restent déjà inclus dans la mémoire occupée :
-on ne les déduit pas avant le chargement des nouveaux. La marge ajoute
-1 Kio par module et 10 % des nouvelles allocations, avec une réserve globale
-de 256 Kio. Les samples choisis dont la taille est inconnue réservent le maximum
-par sample annoncé par le catalogue. Un Sampler vide ne réserve que sa marge ;
-le choix du sample est contrôlé avant affectation et un patch sans sample ne
-peut pas être envoyé. La taille du plus grand bloc libre
-permet aussi de détecter une fragmentation évidente. Les états DSP statiques
-et les tables d'oscillateur sont déjà alloués en SRAM au démarrage.
+The **RAM / CPU** bar follows the connected Modulox. **Resources…** details the costs of the project. Offline, choosing 8 or 16 MiB allows a simulation. Simulated free RAM is not a measurement of the device. With firmware 1.5.0, measurements are updated every two seconds during editing. Internal SRAM is listed separately from PSRAM.
 
-Un dépassement du budget RAM bloque le clic ou le dépôt d'un module et
-l'envoi du patch. Le changement de sample ou d'un paramètre est refusé s'il
-aggrave un dépassement ; la réduction et la suppression restent possibles.
-Une mesure RAM fraîche est exigée juste avant l'envoi sur un firmware qui
-annonce `resourceTelemetry`. Cette estimation avec marge ne garantit pas
-contre toute fragmentation ou modification de l'appareil après la mesure.
+The calculation subtracts from the free PSRAM heap new unique samples and effect buffers that are not already reserved. Identical samples between Sampler/Granulizer are only counted once in the new patch. The buffers of the old patch already remain included in the occupied memory: they are not deducted before loading the new ones. The margin adds 1 KiB per module and 10% of new allocations, with an overall reserve of 256 KiB. The chosen samples whose size is unknown reserve the maximum per sample announced by the catalog. An empty Sampler only reserves its margin. The choice of sample is checked before assignment and a patch without a sample cannot be sent. The size of the largest free block also makes it possible to detect obvious fragmentation. Static DSP states and oscillator tables are already allocated in SRAM at startup.
 
-**CPU joué** affiche la charge réelle du patch actuellement chargé sur le
-synthé, qui peut différer du brouillon. Le détail donne la moyenne, le pic
-par bloc et les blocs dépassant le budget audio sur la dernière seconde.
-Une période d'enregistrement, de chargement ou de mise à jour invalide la
-mesure CPU. Le pilote I2S n'est pas inclus dans le temps de rendu.
+Exceeding the RAM budget blocks the clicking or dropping of a module and the sending of the patch. Changing a sample or a parameter is refused if it aggravates an overrun. Reduction and deletion remain possible. A fresh RAM measurement is required just before sending on firmware that announces `resourceTelemetry`. This estimate with margin does not guarantee against any fragmentation or modification of the device after the measurement.
 
-**Calibrer l'estimation CPU** accepte des mesures manuelles : moteur seul,
-puis surcoût par module et par voix (Unison=1), ou coût total pour un effet
-commun. Les mesures sont locales à ce navigateur et séparées par modèle et
-version de firmware. Le calcul suit la polyphonie et prend le pire nombre de
-copies pour l'unisson ; les effets communs ne sont comptés qu'une fois. Il
-ajoute 10 % sur les coûts et interdit les augmentations au-delà de 85 %.
-Sans mesures, le coût reste « À mesurer » : aucun pourcentage arbitraire n'est
-utilisé. Un coût connu dépassant déjà la limite suffit toutefois à bloquer,
-même si d'autres coûts restent inconnus. Ce modèle additif reste une estimation,
-notamment pour les chemins de graphe, la bande passante PSRAM et les modulations.
+**CPU played** displays the actual load of the patch currently loaded on the synth, which may differ from the draft. The detail gives the average, the peak per block and the blocks exceeding the audio budget in the last second. A period of saving, loading or updating invalidates the CPU measurement. The I2S driver is not included in the rendering time.
 
-Pour transmettre des mesures : utiliser un même patch de référence et une
-note tenue, attendre cinq secondes, noter moyenne et pic, puis ajouter un
-module à la fois. Préciser modèle, firmware, Voices, Unison et paramètres.
-Pour le Filter, mesurer quatre pôles avec modulation ; pour le Granulizer,
-viser huit grains simultanés par voix. Mesurer les effets communs sur la même
-source, à niveau constant, avec/sans effet. La différence donne un premier
-surcoût ; garder le plus grand résultat sur plusieurs essais et vérifier
-ensuite les combinaisons avant de considérer la calibration comme fiable.
+**Calibrate CPU estimate** accepts manual measurements: motor only, then additional cost per module and per voice (Unison=1), or total cost for a common effect. Measurements are local to this browser and separated by model and firmware version. The calculation follows polyphony and takes the worst number of copies for unison. Common effects are only counted once. It adds 10% to costs and prohibits increases beyond 85%. Without measurements, the cost remains “To be measured”: no arbitrary percentage is used. However, a known cost already exceeding the limit is sufficient to block, even if other costs remain unknown. This additive model remains an estimate, especially for graph paths, PSRAM bandwidth and modulations.
 
-### Première référence CPU : 16 Mio / firmware 1.5.0
+To transmit measurements: use the same reference patch and a held note, wait five seconds, note average and peak, then add one module at a time. Specify model, firmware, Voices, Unison and settings. For the Filter, measure four poles with modulation. For the Granulizer, aim for eight simultaneous grains per voice. Measure common effects on the same source, at constant level, with/without effect. The difference gives a first additional cost. Keep the largest result over several tests and then check the combinations before considering the calibration as reliable.
 
-L'éditeur utilise automatiquement les mesures utilisateur suivantes, uniquement
-pour le modèle `modulox-brain-s3-32m16m` en version `1.5.0` :
+<a name="première-référence-cpu--16-mio--firmware-150"></a>
 
-| Notes | Osc seul | Chaîne avec reverb |
+### Initial CPU benchmark: 16 MiB / firmware 1.5.0
+
+The editor automatically uses the following user measurements, only for model `modulox-brain-s3-32m16m` in version `1.5.0`:
+
+| Notes | Osc only | Chain with reverb |
 |---:|---:|---:|
-| 0 | 1,7 % | 37 % |
-| 1 | 10 % | 40 % |
-| 8 | 40 % | 65 % |
+| 0 | 1.7% | 37% |
+| 1 | 10% | 40% |
+| 8 | 40% | 65% |
 
-Ces observations sont des charges moyennes rapportées ; les formes d'onde,
-l'unisson, les paramètres de reverb et les pics ne sont pas entièrement décrits.
-La calibration reste provisoire. Osc est estimé par interpolation entre
-les observations à une et huit voix, après retrait des 1,7 points à vide.
-Cette courbe inclut le chemin de rendu des voix : ce n'est pas une mesure
-isolée de toutes les opérations de l'oscillateur. Une reverb est provisionnée
-à 36 points, soit l'écart maximal observé arrondi vers le haut ; le filtre
-reçoit une provision globale de 1 point, conformément au retour utilisateur.
-La marge de 10 % s'applique ensuite aux coûts des modules. Osc + Filter +
-Reverb à huit voix est ainsi estimé à 84,53 %, pour une limite de 85 %.
-Les voix intermédiaires, plusieurs Osc, l'unisson et les combinaisons restent
-des extrapolations à vérifier, et les autres modules restent à mesurer.
+These observations are reported average loads. Waveforms, unison, reverb settings and peaks are not fully described. The calibration remains provisional. Osc is estimated by interpolation between the one- and eight-voice observations, after removing the 1.7 empty points. This curve includes the vocal rendering path: it is not a measurement isolated from all oscillator operations. A reverb is provisioned at 36 points, i.e. the maximum deviation observed rounded upwards. The filter receives an overall provision of 1 point, in accordance with user feedback. The 10% margin then applies to the module costs. Osc + Filter + Reverb with eight voices is thus estimated at 84.53%, for a limit of 85%. Intermediate voices, several Osc, unison and combinations remain extrapolations to be verified, and the other modules remain to be measured.
 
-Les mesures locales saisies dans le navigateur sont prioritaires. Un nombre
-pour Osc remplace sa courbe par un coût par voix ; un champ vide conserve la
-courbe intégrée. Le filtre de référence est libellé « % total ». Les anciennes
-calibrations manuelles par voix conservent leur interprétation. Aucune de ces
-références n'est appliquée à la carte 8 Mio, à une autre version de firmware
-ou hors ligne sans version connue. Aucune mise à jour du firmware n'est
-nécessaire pour ce changement de calibration de l'éditeur.
+Local measurements entered in the browser take priority. A number for Osc replaces its curve with a cost per voice. An empty field retains the integrated curve. The reference filter is labeled “% total”. Old manual voice calibrations retain their interpretation. None of these references are applied to the 8 MiB card, another firmware version, or offline without a known version. No firmware update is required for this editor calibration change.
 
-## Nouveaux effets (firmware 1.6.0)
+<a name="nouveaux-effets-firmware-160"></a>
 
-La famille **Effects** propose Decimator (Rate/Mix), Bitcrusher (Bits/Mix),
-Compressor (Threshold/Ratio/Attack/Release/Makeup/Mix) et TB-303
-(Cutoff/Reso/Drive/Mix). Compressor est stéréo et commun aux voix ; les trois
-autres sont mono. Utiliser Stereo ou Pan avant Compressor, et Mono avant
-un insert mono placé après une chaîne stéréo.
+## New effects (firmware 1.6.0)
 
-Rate, Bits, Threshold, Cutoff et Reso exposent chacun une entrée CV ; les
-réglages restants acceptent MIDI Learn. L'envoi à un ancien firmware est
-bloqué avec un message de mise à jour, mais la préparation hors ligne reste
-possible. Ces modules ne réservent aucun buffer PSRAM et gardent leur marge
-RAM par module. Les coûts CPU restent à mesurer, sans pourcentage inventé.
-La référence utilisateur 16 Mio/1.5.0 est réutilisée provisoirement en 1.6.0
-pour les seuls anciens modules, avec un avertissement explicite.
+The **Effects** family offers Decimator (Rate/Mix), Bitcrusher (Bits/Mix), Compressor (Threshold/Ratio/Attack/Release/Makeup/Mix) and TB-303 (Cutoff/Reso/Drive/Mix). Compressor is stereo and shared across voices. The other three are mono. Use Stereo or Pan before Compressor, and Mono before a mono insert placed after a stereo.
 
-Le filtre TB-303 adapte uniquement le noyau MIT Open303 TeeBee, en float
-et avec suréchantillonnage x4. Le signal sec est conservé à Mix=0. Il ne
-reproduit pas la voix complète de JC303 et ses réglages de résonance/drive
-sont bornés pour le moteur embarqué. Voir les précisions du firmware et
-`firmware/third_party/open303/README.md` pour la source et les adaptations.
+Rate, Bits, Threshold, Cutoff, and Reso each expose a CV input. The remaining settings support MIDI Learn. Sending to old firmware is blocked with an update message, but offline preparation remains possible. These modules do not reserve any PSRAM buffer and keep their RAM margin per module. CPU costs remain to be measured, without any invented percentage. The user reference 16 MiB/1.5.0 is temporarily reused in 1.6.0 for old modules only, with an explicit warning.
 
-## Phaser et Flanger (1.8.0-dev, essai local)
+The TB-303 filter only adapts the MIT Open303 TeeBee core, in float and with x4 oversampling. The dry signal is kept at Mix=0. It does not reproduce the full voice of JC303 and its resonance/drive settings are limited for the embedded audio engine. See firmware details and `firmware/third_party/open303/README.md` for source and adaptations.
 
-Les deux modules sont dans **Modules → Time effects**. Ils acceptent et
-produisent de la stéréo, avec une instance de chaque par patch. Pour le micro,
-câbler **INPUT → Stereo → Phaser → Flanger → Sortie**, ou utiliser un seul
-des effets. Pour un synthé : **Osc → ADSR → Pan → Phaser → Sortie**.
+<a name="phaser-et-flanger-180-dev-essai-local"></a>
 
-- **Rate** : 5–500, soit 0,05–5 Hz (100 = 1 Hz).
-- **Depth** : profondeur du balayage, 0–100 %.
-- **Feedback** : réinjection de −90 à +90 %, les deux signes donnent des couleurs différentes.
-- **Mix** : 0 % conserve le son direct ; 50 % mélange son direct et effet.
-- **Center** (Phaser) : fréquence centrale de 100 à 2 000 Hz, six étages passe-tout.
-- **Delay** (Flanger) : retard de 0,3 à 10 ms, affiché en dixièmes de milliseconde (20 = 2 ms).
+## Phaser and Flanger (1.8.0-dev, local test)
 
-Les deux balayages internes sont déphasés entre gauche et droite. Les réglages
-acceptent MIDI Learn ; ces deux modules n'ajoutent pas de ports CV. Le traitement
-est commun aux voix. Phaser ne réserve pas de tampon dynamique ; Flanger réserve
-4 Kio à la préparation et conserve cette mémoire pour les patches suivants.
-Pas de lookahead ni de bloc supplémentaire de latence ; Flanger conserve la voie
-directe et module uniquement sa voie retardée. L'entrée micro et la sortie codec
-conservent leurs tampons habituels.
+Both modules are in **Modules → Time effects**. They accept and output stereo, with one instance of each per patch. For the microphone, wire **INPUT → Stereo → Phaser → Flanger → Output**, or use just one of the effects. For a synth: **Osc → ADSR → Pan → Phaser → Output**.
 
-Importer `examples/INPUT-Phaser.json` ou `examples/INPUT-Flanger.json` pour
-l'essai. Les exemples sont aussi dans le ZIP hors ligne. Installer le firmware
-local **1.8.0-dev** correspondant au modèle matériel. Un ancien firmware permet
-l'édition mais l'envoi de ces modules est bloqué. Cette version attend encore
-l'écoute sur le matériel ; elle n'est pas publiée sur GitHub.
+- **Rate**: 5–500, or 0.05–5 Hz (100 = 1 Hz).
+- **Depth**: Scan depth, 0–100%.
+- **Feedback**: feedback from −90 to +90%, the two signs give different colors.
+- **Mix**: 0% keeps direct sound; 50% mix of live and effect sound.
+- **Center** (Phaser): Center frequency 100 to 2000 Hz, six all-pass stages.
+- **Delay** (Flanger): Delay from 0.3 to 10 ms, displayed in tenths of a millisecond (20 = 2 ms).
 
-## Felucca sur Modulox
+The two internal sweeps are out of phase between left and right. Settings support MIDI Learn. These two modules do not add CV ports. The processing is common to voices. Phaser does not reserve a dynamic buffer. Flanger allocates 4 KiB during patch preparation and keeps this memory for subsequent patches. No lookahead or additional latency block. Flanger keeps the direct channel and only modulates its delayed channel. The mic input and codec output retain their usual buffers.
 
-Dans **Felucca sur Modulox**, connecte le Brain 32/16 par USB avec Chrome ou Edge, puis choisis **Installer Felucca**. Au redémarrage, ouvre le nouveau port avec **Connecter Felucca en USB** pour confirmer l’installation. Le firmware calcule le son sur le Modulox et le configurateur affiche son écran.
+Import `examples/INPUT-Phaser.json` or `examples/INPUT-Flanger.json` for testing. The examples are also in the offline ZIP. Install local firmware **1.8.0-dev** corresponding to the hardware model. Old firmware allows editing but the sending of these modules is blocked. This version still needs a listening test on hardware. It is not published on GitHub.
 
-La version **1.7.0-felucca.4** intègre le noyau SAW/LP optimisé et le partage des voix ANALOG entre les deux cœurs du S3. Si Felucca est déjà lancé, choisis **Revenir à Brain**, reconnecte le port Brain et lance l’installation de la nouvelle version. Le configurateur affiche la version du firmware connecté. [Mesures à huit voix](../firmware/fm1-probe/mesures/felucca-saw-dual-s3.csv)
+<a name="felucca-sur-modulox"></a>
 
-La façade place le Master, Select, Presets, Algorithm et les octaves à gauche de l’écran, les quatre autres molettes et les boutons à droite, et les 27 touches sur deux rangées en bas. Tourne les molettes par glissement, à la molette de la souris ou avec les touches fléchées. Les touches A, W, S, E, D, F, T, G, Y, H, U, J et K jouent une octave. **Maintien** bascule une note à chaque appui. Dans **Assignations MIDI**, tu peux utiliser un contrôleur branché à l’ordinateur et apprendre une note ou un CC par commande.
+## Felucca on Modulox
 
-Dans **Sorties audio**, règle séparément le volume du jack et le niveau du haut-parleur. Avec Felucca `1.7.0-felucca.3`, le jack démarre à 65 %, soit 11 dB de gain de plus que l’ancienne valeur de 50 %. Le haut-parleur démarre coupé. Son niveau proposé est de −24 dB quand tu l’actives depuis la page.
+In **Felucca on Modulox**, connect the Brain 32/16 by USB with Chrome or Edge, then choose **Install Felucca**. On reboot, open the new port with **Connect Felucca via USB** to confirm the installation. The firmware renders audio on the Modulox and the configurator displays its screen.
 
-**Revenir à Brain** redémarre le firmware précédent. Sur le boîtier, maintiens les deux boutons extérieurs sous l’écran pendant deux secondes pour effectuer le même retour. Les projets Felucca de cette version restent dans la mémoire de la session. [Construction de l’image et mesures](../firmware/fm1-probe/native/README.md)
+Version **1.7.0-felucca.4** integrates the optimized SAW/LP kernel and ANALOG voice sharing between the two S3 cores. If Felucca is already running, choose **Return to Brain**, reconnect the Brain port and start installing the new version. The configurator displays the version of the connected firmware. [Eight-voice measures](../firmware/fm1-probe/mesures/felucca-saw-dual-s3.csv)
+
+The front panel places the Master, Select, Presets, Algorithm and octaves on the left of the screen, the other four dials and buttons on the right, and the 27 keys in two rows at the bottom. Turn the wheels by dragging, using the mouse wheel or using the arrow keys. The A, W, S, E, D, F, T, G, Y, H, U, J, and K keys play an octave. **Hold** toggles a note with each press. In **MIDI Assignments**, you can use a controller plugged into the computer and map a note or CC to each control.
+
+Under **Audio Outputs**, adjust the jack volume and speaker level separately. With Felucca `1.7.0-felucca.3`, the jack starts at 65%, or 11 dB more gain than the old value of 50%. The speaker starts muted. The suggested level is −24 dB when you activate it from the page.
+
+**Return to Brain** restarts the previous firmware. On the case, hold the two outer buttons below the screen for two seconds to perform the same return. Felucca projects from this version remain in session memory. [Image construction and measurements](../firmware/fm1-probe/native/README.md)

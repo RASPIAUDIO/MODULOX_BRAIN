@@ -1,120 +1,136 @@
-# FM‑1 sur Modulox
+# Running FM‑1 firmware on the Modulox
 
-[Bilan de performance et commandes pour qualifier un nouveau modèle](PERFORMANCES.md)
+[Performance report and orders to qualify a new model](PERFORMANCES.md)
 
-Le banc utilise le noyau [fm1-emu](https://github.com/joakimeriksson/fm1-emu) à la révision `364138f70a030d95d2003dbf16f5d191ffaffe01`. Il charge le paquet [Felucca 1.8.4](https://github.com/hugelton/Felucca/releases/tag/v1.8.4) d’origine et mesure l’horloge invitée, le temps hôte et les sorties LCD et PCM sur le même scénario d’appuis. Le paquet vérifié porte le SHA-256 `fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe`. Pour le test d’exécution sur le S3, il est reçu en PSRAM après le démarrage du banc.
+The bench uses core [fm1-emu](https://github.com/joakimeriksson/fm1-emu) at revision `364138f70a030d95d2003dbf16f5d191ffaffe01`. It loads the original [Felucca 1.8.4](https://github.com/hugelton/Felucca/releases/tag/v1.8.4) package and measures the guest clock, host time and LCD and PCM outputs on the same tap scenario. The verified package has SHA-256 `fdc33af18a8af69a5c4a490afe94e116a5b486608ebb0a17ecb6e539ee3c4ebe`. For the test run on the S3, it is received in PSRAM after the bench is started.
 
-## Reproduire le test
+<a name="reproduire-le-test"></a>
 
-Pour la référence sur ordinateur, exécuter `cargo run --release --locked --manifest-path firmware/fm1-probe/Cargo.toml -- /chemin/felucca-1.8.4.fwsc`. Le scénario joue un C4, puis un accord C4–E4–G4 à 240 MHz invités.
+## Reproduce the test
 
-1. Installer un toolchain Xtensa Rust avec ses sources. Le banc a été compilé avec [esp-rs 1.97.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.97.0.0) et ESP-IDF 5.4.1.
-2. Sous Linux ou WSL, définir `FM1_PACKAGE` vers le paquet officiel et lancer `bash firmware/fm1-probe/compact/build.sh /chemin/fm1-emu /chemin/travail`. Le script prend le checkout amont épinglé, compacte les données du décodeur dans un dossier de travail, puis compile le banc sur ordinateur et pour Xtensa. `FM1_RUST_TOOLCHAIN` permet de choisir le nom du toolchain, par défaut `esp`.
-3. Dans un shell ESP-IDF, lancer `idf.py -C firmware/fm1-probe -B /chemin/build -D FM1_PROBE_ARCHIVE=/chemin/travail/probe/target/xtensa-esp32s3-espidf/release/libmodulox_fm1_probe.a build`. Si `CARGO_TARGET_DIR` est défini, prendre l’archive dans ce dossier.
-4. Lancer `python firmware/fm1-probe/run_ota.py --port COMx /chemin/build/modulox_sine_32m16m.bin /chemin/felucca-1.8.4.fwsc` sur un 32/16 identifié, avec Python et pySerial. Le script interroge Brain, envoie le banc dans le slot OTA inactif, puis attend la console du banc. Le banc vérifie l’empreinte du paquet avant de l’exécuter et redémarre dans le Brain confirmé après la mesure. L’application de test est conçue pour un premier démarrage OTA avec retour possible.
+For computer reference, execute `cargo run --release --locked --manifest-path firmware/fm1-probe/Cargo.toml -- /chemin/felucca-1.8.4.fwsc`. The scenario plays a C4, then a C4–E4–G4 chord at 240 MHz guests.
 
-Le budget par défaut est de 80 secondes réelles. Pour mesurer la première note et l’accord sur le S3, ajouter `-D FM1_PROBE_SECONDS=900` à la commande de compilation ESP-IDF. Le lanceur lit le budget annoncé par la carte. Le minuteur de secours embarqué reste actif même si le câble USB de données est déconnecté et que la carte reste alimentée. Pour comparer une fréquence différente, définir par exemple `FM1_PROBE_MHZ=60` lors de la compilation avec `compact/build.sh`. Le script utilise alors cette horloge pour la référence PC et le banc Xtensa. L’ESP32-S3 reste à sa fréquence normale de 240 MHz.
+1. Install an Xtensa Rust toolchain with its sources. The bench was compiled with [esp-rs 1.97.0.0](https://github.com/esp-rs/rust-build/releases/tag/v1.97.0.0) and ESP-IDF 5.4.1.
+2. On Linux or WSL, set `FM1_PACKAGE` to the official package and run `bash firmware/fm1-probe/compact/build.sh /chemin/fm1-emu /chemin/travail`. The script takes the pinned upstream checkout, compacts the decoder data into a working folder, then compiles the bench on computer and for Xtensa. `FM1_RUST_TOOLCHAIN` allows you to choose the name of the toolchain, by default `esp`.
+3. In an ESP-IDF shell, run `idf.py -C firmware/fm1-probe -B /chemin/build -D FM1_PROBE_ARCHIVE=/chemin/travail/probe/target/xtensa-esp32s3-espidf/release/libmodulox_fm1_probe.a build`. If `CARGO_TARGET_DIR` is set, take the archive from this folder.
+4. Run `python firmware/fm1-probe/run_ota.py --port COMx /chemin/build/modulox_sine_32m16m.bin /chemin/felucca-1.8.4.fwsc` on an identified 32/16, with Python and pySerial. The script polls Brain, sends the bench to the inactive OTA slot, then waits for the bench console. The bench checks the package checksum before executing it and restarts in the confirmed Brain after the measurement. The test application is designed for a first OTA start with possible rollback.
 
-## Contrôle d’équivalence
+The default budget is 80 real seconds. To measure the first note and chord on the S3, add `-D FM1_PROBE_SECONDS=900` to the ESP-IDF compile command. The launcher reads the budget announced by the card. The onboard emergency timer remains active even if the USB data cable is disconnected and the board remains powered. To compare a different frequency, define for example `FM1_PROBE_MHZ=60` when compiling with `compact/build.sh`. The script then uses this clock for the PC reference and the Xtensa bench. The ESP32-S3 remains at its normal frequency of 240 MHz.
 
-Le compactage conserve les masques, la priorité et les opérandes de chaque instruction. Il écarte les échantillons de décodage pour lesquels aucun autre masque ne peut correspondre. Le décodeur compact utilise aussi le premier octet pour sélectionner les classes candidates, dans l’ordre du décodeur de référence. Sur ordinateur, les deux variantes ont donné les mêmes cycles invités, empreintes LCD, volumes et empreintes PCM aux neuf points de contrôle de Felucca 1.8.4.
+<a name="contrôle-déquivalence"></a>
 
-## Mesure sur le Modulox du 2 décembre 2026
+## Equivalence check
 
-| Mesure | Résultat |
+Compaction preserves the masks, priority and operands of each instruction. It discards decoding samples for which no other mask can match. The compact decoder also uses the first byte to select candidate classes, in the order of the reference decoder. On desktop, both variants gave the same guest cycles, LCD checksums, volumes, and PCM checksums to Felucca 1.8.4's nine checkpoints.
+
+<a name="mesure-sur-le-modulox-du-2-décembre-2026"></a>
+
+## Modulox measurements on December 2, 2026
+
+| Measurement | Result |
 |---|---:|
-| Application de test | 1 444 080 octets |
-| Paquet Felucca vérifié par le boîtier | 610 286 octets |
-| 24 002 560 cycles invités, soit 100 ms à 240 MHz | 44,53 s réelles |
-| 43 962 449 cycles invités, soit 183,18 ms | 80,13 s réelles |
-| Minimum de PSRAM libre pendant le test | 6,19 Mio |
-| Retour OTA | Brain `1.7.0-dev.1`, même identifiant de build, slot `ota_0` confirmé |
+| Test application | 1,444,080 bytes |
+| Felucca package verified on hardware | 610,286 bytes |
+| 24,002,560 guest cycles, or 100 ms at 240 MHz | 44.53 s actual |
+| 43,962,449 guest cycles, or 183.18 ms | 80.13 s actual |
+| Minimum free PSRAM during test | 6.19 MiB |
+| OTA rollback | Brain `1.7.0-dev.1`, same build ID, slot `ota_0` confirmed |
 
-Le délai de mesure a été atteint pendant le démarrage du firmware invité, avant la première note et avant le premier menu visible. Le temps hôte sur cet intervalle est environ 437 fois le temps invité. Le slot d’essai est invalidé au retour. Le résultat mesure le portage interprété à cache borné de cette révision. La latence de jeu, le séquenceur et les sorties physiques du FM‑1 restent à mesurer.
+The measurement timeout was reached during guest firmware startup, before the first note and before the first visible menu. The host time over this interval is approximately 437 times the guest time. The test slot is invalidated upon return. The result measures the interpreted bounded cache carry of this revision. The game latency, sequencer and physical outputs of the FM-1 remain to be measured.
 
-Avec le décodeur indexé, le même boîtier a atteint le point de contrôle de 100 ms en 40,71 s, puis celui de 250 ms en 64,89 s, avec les mêmes empreintes que le PC. À la limite de 80,00 s, il avait exécuté 112 924 029 cycles invités, soit 470,52 ms à 240 MHz. Le banc a mesuré un minimum de 5,75 Mio de PSRAM libre et a vérifié le retour au même Brain.
+With the indexed decoder, the same unit reached the 100 ms checkpoint in 40.71 s, then the 250 ms checkpoint in 64.89 s, with matching checksums as the PC. At the 80.00 s limit, it had executed 112,924,029 guest cycles, or 470.52 ms at 240 MHz. The bench measured a minimum of 5.75 MiB of free PSRAM and verified the return to the same Brain.
 
-Le script embarqué utilise désormais `opt-level=s`. Sur le 32/16, cette compilation a atteint 628,96 ms invités en 80,00 s et produit une image de 1 511 664 octets. [Comparaison des profils de compilation et du cache](PERFORMANCES.md#options-de-compilation-et-cache-du-brain)
+The embedded script now uses `opt-level=s`. On 32/16, this compilation reached 628.96 guest ms in 80.00 s and produced a 1,511,664 byte image. [Comparing Build Profiles and Cache](PERFORMANCES.md#options-de-compilation-et-cache-du-brain)
 
-## Exécution sur Raspberry Pi 5
+<a name="exécution-sur-raspberry-pi-5"></a>
 
-Le JIT du Raspberry Pi 5 a exécuté 4,5 secondes invitées en 3,12 secondes réelles, avec les neuf empreintes LCD et PCM de la référence PC. La partie qui joue l’accord a exécuté 1,2 seconde invitée en 0,89 seconde réelle.
+## Running on Raspberry Pi 5
 
-Le scénario temps réel enregistre des notes dans le séquenceur de Felucca, relâche les touches, puis démarre la lecture. Il a tourné 60 secondes sur le Pi 5 avec 2 647 058 trames consommées, zéro trame manquante dans le tampon de test et un minimum de 2 695 trames en réserve (61 ms). Le JIT a pris 42,40 secondes cumulées sur les 60 secondes. Le scénario a relevé 476 révisions d’écran et un signal après le relâchement des touches. Ce premier essai utilise une horloge de lecture simulée.
+The Raspberry Pi 5 JIT ran 4.5 guest seconds in 3.12 real seconds, with all nine LCD and PCM checksums of the PC benchmark. The part playing the chord performed 1.2 seconds guest in 0.89 seconds real.
+
+The real-time scenario records notes in Felucca's sequencer, releases the keys, then starts playback. It ran for 60 seconds on the Pi 5 with 2,647,058 frames consumed, zero frames missing from the test buffer, and a minimum of 2,695 frames in reserve (61 ms). The JIT took a cumulative 42.40 seconds over the 60 seconds. The scenario noted 476 screen reviews and a signal after key release. This first test uses a simulated playback clock.
 
 ```sh
 rustup target add aarch64-unknown-linux-musl
 CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build \
   --manifest-path firmware/fm1-probe/Cargo.toml --release --locked --target aarch64-unknown-linux-musl
-# Sur le Pi après avoir copié l'exécutable et le paquet
+# On the Pi after copying the executable and package
 ./modulox-fm1-probe felucca-1.8.4.fwsc --jit
 ./modulox-fm1-probe felucca-1.8.4.fwsc --realtime
 ```
 
-### Charge polyphonique du V15
+<a name="charge-polyphonique-du-v15"></a>
 
-`./modulox-fm1-probe FM-1_015.fwsc --polyphony` mesure le temps de rendu sur le processeur hôte. Le scénario envoie une note MIDI, la relâche, puis maintient un accord de huit notes pendant deux secondes invitées à 240 MHz. Il publie les durées, les cycles, le nombre de trames, la crête et les empreintes PCM et LCD par phase. La même commande accepte Felucca 1.8.4.
+### V15 polyphony load
 
-| Paquet d’origine | Durée invitée de l’accord | Pi 5 à 2,4 GHz | PC x86-64 |
+`./modulox-fm1-probe FM-1_015.fwsc --polyphony` measures rendering time on the host processor. The scenario sends a MIDI note, releases it, then holds an eight-note chord for two seconds prompted at 240 MHz. It publishes PCM and LCD durations, cycles, frame counts, peak and checksums per phase. The same command accepts Felucca 1.8.4.
+
+| Original package | Guest chord duration | Pi 5 @ 2.4 GHz | PC x86-64 |
 |---|---:|---:|---:|
-| FM‑1 V15 | 2,00 s | 2,38 s | 1,05 s |
-| Felucca 1.8.4 | 2,00 s | 1,42 s | 0,68 s |
+| FM‑1 V15 | 2.00 s | 2.38 s | 1.05 s |
+| Felucca 1.8.4 | 2.00 s | 1.42 s | 0.68 s |
 
-Sur les six phases de chaque paquet, le PC et le Pi ont produit les mêmes cycles, trames, crêtes et empreintes. L’accord V15 exige environ 19 % de débit de calcul supplémentaire sur le Pi pour atteindre le temps réel, avant toute marge pour les transferts. Le profilage du passage V15 attribue environ 44 % des cycles CPU au code généré par le JIT. La compilation ciblée Cortex‑A76 a donné entre 2,39 et 2,40 s sur ce passage. Une variante qui raccourcit les lectures ARM64 d’octets et de demi-mots a donné 2,37 s pour le V15, avec les mêmes empreintes. Le lecteur garde le moteur épinglé à la révision de référence.
+Across all six phases of each packet, the PC and Pi produced the same cycles, frames, peaks, and checksums. The V15 chord requires approximately 19% more compute throughput on the Pi to achieve real-time, before any margin for transfers. V15 pass profiling allocates approximately 44% of CPU cycles to JIT-generated code. The targeted Cortex‑A76 compilation gave between 2.39 and 2.40 s on this passage. A variant that shortens ARM64 reads of bytes and halfwords gave 2.37s for V15, with matching checksums. The player keeps the engine pinned to the baseline revision.
 
-## Pont USB vers le Modulox
+<a name="pont-usb-vers-le-modulox"></a>
 
-Le Pi émet environ 176,5 kB/s de PCM stéréo 16 bits et envoie les bandes LCD modifiées. Le S3 centre les 240 × 240 pixels du FM‑1 sur sa dalle 280 × 240. Le banc utilise les pilotes d’écran et de codec du Brain, avec le jack casque à 63 % et le haut-parleur désactivé. L’essai passe par le slot OTA inactif et se termine par un retour au Brain confirmé.
+## USB bridge to the Modulox
+
+The Pi outputs approximately 176.5 kB/s of 16-bit stereo PCM and sends the modified LCD strips. The S3 centers the 240 × 240 pixels of the FM-1 on its 280 × 240 panel. The bench uses the Brain's screen and codec drivers, with the headphone jack at 63% and the speaker disabled. The test goes through the inactive OTA slot and ends with a return to the confirmed Brain.
 
 ```sh
 idf.py -C firmware/fm1-probe -B /chemin/build-link \
   -D SDKCONFIG=/chemin/sdkconfig-link -D FM1_LINK_PROBE=ON build
 
-# Sur le Pi avec le Modulox 32/16 branché en USB et pySerial installé
+# On the Pi with the Modulox 32/16 connected via USB and pySerial installed
 python3 run_ota.py --port /dev/ttyACM0 --stream-executable ./modulox-fm1-probe \
   modulox_sine_32m16m.bin felucca-1.8.4.fwsc
 ```
 
-Le banc vérifie la continuité PCM entre le Pi et les blocs confiés au DMA I2S. Une écoute au casque ou une capture analogique qualifie la sortie après le codec. Le DAC invité tourne à 44 117,65 Hz et le Modulox à 44 100 Hz en nominal. Le tampon absorbe cette différence pendant l’essai court. Pour un usage continu, le débit doit être ajusté sur la consommation mesurée du S3. [Architecture et E/S fm1-emu](https://github.com/joakimeriksson/fm1-emu#how-it-works)
+The bench checks PCM continuity between the Pi and the blocks entrusted to the I2S DMA. Listening to headphones or analog capture qualifies the output after the codec. The guest DAC runs at 44,117.65 Hz and the Modulox at 44,100 Hz nominal. The buffer absorbs this difference during the short test. For continuous use, the flow rate must be adjusted to the measured consumption of the S3. [Architecture and I/O fm1-emu](https://github.com/joakimeriksson/fm1-emu#how-it-works)
 
-Le 2 décembre 2026, Felucca a tourné 60 secondes sur le Pi 5 relié en USB au Modulox 32/16. Le banc a relevé 2 651 136 trames PCM stéréo reçues et confiées à I2S, zéro trame manquante et zéro erreur I2S. L’empreinte PCM `db4a3c5d` correspondait à celle du Pi. Le pilote LCD a terminé 2 486 transferts de bandes et l’écran de Felucca a été observé sur le Modulox. Après l’essai, le script a vérifié le retour au même build de Brain `1.7.0-dev.1` dans le slot confirmé `ota_0`. L’image de test a occupé le slot OTA inactif.
+On December 2, 2026, Felucca ran for 60 seconds on the Pi 5 connected via USB to the Modulox 32/16. The bench noted 2,651,136 stereo PCM frames received and assigned to I2S, zero missing frames and zero I2S errors. The PCM checksum `db4a3c5d` matched that of the Pi. The LCD driver completed 2,486 band transfers and Felucca's screen was observed on the Modulox. After the test, the script checked the return to the same build of Brain `1.7.0-dev.1` in the confirmed slot `ota_0`. The test image occupied the inactive OTA slot.
 
-Le séquenceur de référence sur PC produit des groupes d’attaques espacés de deux secondes. À l’écoute sur le Modulox, des claquements ont été signalés. Un second essai a transmis des tons de 440 Hz et de 660 Hz suivis d’un accord de Felucca capturé sur PC. Pour ce signal de 31,5 secondes, les 1 389 150 trames envoyées à I2S et leur empreinte `9255719b` correspondent à la référence, avec zéro trame manquante et zéro erreur I2S.
+The PC reference sequencer produces groups of attacks spaced two seconds apart. When listening on the Modulox, clicking noises were reported. A second test transmitted tones of 440 Hz and 660 Hz followed by a Felucca chord captured on PC. For this 31.5 second signal, the 1,389,150 frames sent to I2S and their `9255719b` fingerprint match the baseline, with zero missing frames and zero I2S errors.
 
-Le haut-parleur est resté désactivé pendant le test du séquenceur et celui du jack. Lors du premier essai au micro, le pilote du WM8960 a signalé un défaut d’activation. Les deux essais suivants ont rapporté une activation correcte. Avec l’UMIK‑1 placé à environ 10 cm de la grille, l’essai de calibration a mesuré les tons 660 Hz, 990 Hz, puis 660 Hz dans l’ordre attendu. Le haut-parleur était en mode gauche et droite à −24 dB. Le boîtier a reçu 771 750 trames PCM sans perte, le pilote du codec a confirmé l’activation et le script a rétabli Brain.
+The speaker remained muted during the sequencer and jack tests. During the first microphone test, the WM8960 driver reported an activation fault. The next two trials reported correct activation. With the UMIK-1 placed approximately 10 cm from the speaker grille, the calibration test measured tones 660 Hz, 990 Hz, then 660 Hz in the expected order. The speaker was in left and right mode at −24 dB. The unit received 771,750 PCM frames without loss, the codec driver confirmed activation, and the script reestablished Brain.
 
-La façade expose le choix du canal, le niveau et l’état du haut-parleur. Chaque nouvelle session démarre avec le haut-parleur coupé.
+The front panel exposes the channel selection, level and speaker status. Each new session starts with the speaker muted.
 
-Le jack casque a ensuite été relié au Line In Realtek du PC. Une porteuse continue à 440 Hz, séparée par des silences, a été envoyée pendant 36 secondes. Les 1 587 600 trames correspondaient aux données soumises à I2S, sans perte. Sur les deux canaux du Line In, une perturbation à 50 Hz domine et environ 30 % des échantillons saturent, même pendant les silences. En débranchant le câble côté Modulox, la composante à 50 Hz passe de −4,2 à environ −47,5 dBFS et l’écrêtage disparaît.
+The headphone jack was then connected to the PC's Line In Realtek. A continuous carrier at 440 Hz, separated by silences, was sent for 36 seconds. The 1,587,600 frames corresponded to the data submitted to I2S, without loss. On both Line In channels, a 50 Hz disturbance dominates and around 30% of samples saturate, even during silence. By disconnecting the cable on the Modulox side, the 50 Hz component goes from −4.2 to approximately −47.5 dBFS and the clipping disappears.
 
-Avec l’USB et le Line In sur le même PC, la capture retrouve les notes MIDI à 329,6 Hz et 440 Hz de Brain, sans écrêtage. Le pont a ensuite restitué 811 440 trames d’un étalon stéréo suivi du signal d’un accord de Felucca, sans perte ni erreur I2S. Le Line In a détecté le 440 Hz injecté sur le premier canal PCM et le 660 Hz sur le second. Ils arrivent respectivement sur les canaux 2 et 1 de cette capture. L’origine de cette permutation reste à établir. La fondamentale à 261,63 Hz et sa première harmonique à 523,25 Hz se retrouvent dans le signal Felucca capté. Aucun échantillon de cette capture n’écrête.
+With USB and Line In on the same PC, the capture finds MIDI notes at 329.6 Hz and 440 Hz from Brain, without clipping. The bridge then returned 811,440 frames of a stereo standard followed by a Felucca chord signal, without loss or I2S error. The Line In detected the 440 Hz injected on the first PCM channel and the 660 Hz on the second. They arrive on channels 2 and 1 of this capture respectively. The origin of this permutation remains to be established. The fundamental at 261.63 Hz and its first harmonic at 523.25 Hz are found in the Felucca signal captured. No samples in this capture clip.
 
-## Lecteur piloté depuis le navigateur
+<a name="lecteur-piloté-depuis-le-navigateur"></a>
 
-Sur le Pi, placer `control.py`, `control.html`, `control.css` et `control.js` dans le même dossier. Lancer le lecteur avec l’exécutable ARM64 construit plus haut.
+## Browser-controlled player
+
+On the Pi, place `control.py`, `control.html`, `control.css` and `control.js` in the same folder. Launch the player with the ARM64 executable built above.
 
 ```sh
 python3 control.py --binary ./modulox-fm1-probe --data ./firmwares --port 8765
 ```
 
-Le port est local au Pi. Ouvrir `http://127.0.0.1:8765` depuis le Pi. Si le serveur SSH autorise le transfert de port, `ssh -L 8765:127.0.0.1:8765 <utilisateur>@<pi>` permet d’utiliser cette adresse depuis un autre ordinateur. Le serveur SSH du Pi d’essai refuse ce transfert. Importer un paquet `.fwsc`, le sélectionner et démarrer. Les boutons, les sept encodeurs, le Master et les 27 touches pilotent le firmware invité. Les touches se jouent à la souris, au toucher ou au clavier. **Maintien** conserve les notes de la façade jusqu’au prochain appui ou jusqu’à **Relâcher les touches**. Web MIDI transmet les notes et permet d’assigner les commandes à des messages Note ou CC.
+The port is local to the Pi. Open `http://127.0.0.1:8765` from the Pi. If the SSH server allows port forwarding, `ssh -L 8765:127.0.0.1:8765 <utilisateur>@<pi>` allows this address to be used from another computer. The SSH server of the test Pi refuses this transfer. Import a package `.fwsc`, select it and start. The buttons, the seven encoders, the Master and the 27 keys control the guest firmware. The keys are played with the mouse, touch or keyboard. **Hold** keeps the notes on the front panel until the next press or until **Release the keys**. Web MIDI transmits notes and allows commands to be assigned to Note or CC messages.
 
-L’import stocke le paquet octet pour octet. Chaque empreinte SHA‑256 a sa propre flash virtuelle et les écritures invitées sont enregistrées atomiquement. Sur le Pi 5, Felucca a produit un signal pendant un accord tenu par l’API web et a retrouvé le preset `ANALOG 01` dans le slot utilisateur U01 après arrêt et redémarrage.
+The import stores the package byte for byte. Each SHA‑256 fingerprint has its own virtual flash and guest writes are logged atomically. On the Pi 5, Felucca produced a signal during a held chord triggered through the web API and found the `ANALOG 01` preset in user slot U01 after shutdown and restart.
 
-Pour l’essai avec le boîtier, copier aussi `run_ota.py` et l’image du pont USB sur le Pi. Utiliser un dossier de données dédié au banc ou arrêter le lecteur qui l’utilise déjà.
+For testing with the physical unit, also copy `run_ota.py` and the USB bridge image to the Pi. Use a data folder dedicated to the bench or stop the player that is already using it.
 
 ```sh
 python3 run_ota.py --port /dev/ttyACM0 --stream-executable ./modulox-fm1-probe \
   --web-port 8765 --web-data ./firmwares modulox_sine_32m16m.bin felucca-1.8.4.fwsc
 ```
 
-Cette session de table démarre le paquet indiqué, puis rend le boîtier au Brain confirmé après environ 70 secondes. Pour changer de paquet sur ce banc physique, relancer une session avec le nouveau paquet pris en charge par le lanceur. La façade sans boîtier permet de changer de paquet directement et sert l’aperçu LCD. L’installation permanente du pont et le réglage de la cadence USB pour une session prolongée restent à valider.
+This test session starts the indicated packet, then returns the box to the confirmed Brain after approximately 70 seconds. To change the package on this physical bench, restart a session with the new package supported by the launcher. The front panel without a box allows for direct pack changes and provides LCD preview. The permanent installation of the bridge and the adjustment of the USB cadence for an extended session remain to be validated.
 
-Sur le Pi 5 et le Modulox 32/16, les requêtes de la façade ont déclenché un accord tenu, un pas d’encodeur et un aller-retour Note On / Note Off. Le boîtier a traité 3 037 440 trames stéréo sans manque ni erreur I2S et 145 bandes LCD. La correspondance PCM et le retour à Brain `1.7.0-dev.1` ont été vérifiés. Le câble analogique était débranché pendant ce test.
+On the Pi 5 and the Modulox 32/16, requests from the front panel triggered a held chord, an encoder step and a Note On / Note Off round trip. The unit processed 3,037,440 stereo frames without misses or I2S errors and 145 LCD strips. PCM match and return to Brain `1.7.0-dev.1` was verified. The analog cable was disconnected during this test.
 
-## Pont réutilisable et lancement automatique
+<a name="pont-réutilisable-et-lancement-automatique"></a>
 
-L’image `FM1_LINK_SERVICE` garde l’I2S actif entre deux lecteurs. Le Pi mesure le nombre de trames en attente sur le S3 quatre fois par seconde et corrige son débit pour suivre l’horloge I2S. Le lecteur prépare une seconde de PCM sur le Pi pour couvrir les premières compilations du JIT. Il charge d’abord 6 144 trames dans le Modulox et cadence le reste sans écarter de trames. La boucle vise ensuite une réserve mesurée d’environ 3 584 trames. Le test unitaire simule dix minutes avec des écarts allant jusqu’à ±1 600 ppm.
+## Reusable bridge and automatic startup
+
+Image `FM1_LINK_SERVICE` keeps I2S active between two drives. The Pi measures the number of frames waiting on the S3 four times per second and corrects its throughput to follow the I2S clock. The player prepares one second of PCM on the Pi to cover the first JIT compilations. It first loads 6,144 frames into the Modulox and paces the rest without discarding any frames. The loop then targets a measured reserve of approximately 3,584 frames. The unit test simulates ten minutes with clock drift up to ±1600 ppm.
 
 ```sh
 idf.py -C firmware/fm1-probe -B /chemin/build-bridge-32 \
@@ -125,59 +141,69 @@ idf.py -C firmware/fm1-probe -B /chemin/build-bridge-16 \
   -D FM1_LINK_SERVICE=ON -D MODULOX_MODEL=s3-16m8m build
 ```
 
-Le 16/8 produit `modulox_sine.bin` avec la flash DIO de 16 Mio et sa table de partitions d’origine. Le 32/16 produit `modulox_sine_32m16m.bin` pour la flash octale de 32 Mio. Le banc refuse d’envoyer une image quand son identifiant ou sa disposition ne correspond pas au boîtier.
+The 16/8 produces `modulox_sine.bin` with the 16 MiB DIO flash and its original partition table. The 32/16 produces `modulox_sine_32m16m.bin` for the 32 MiB octal flash. The bench refuses to send an image when its identifier or its layout does not correspond to the unit.
 
 ```sh
-# Essai de changement de firmware, puis retour au Brain
+# Try changing firmware, then return to Brain
 python3 run_ota.py --service-trial --port /dev/ttyACM0 \
   --stream-executable ./modulox-fm1-probe --web-port 8765 --web-data ./firmwares \
   modulox_sine_32m16m.bin felucca-1.8.4.fwsc
 ```
 
-L’option explicite `--service-install` à la place de `--service-trial` fait du pont l’image de démarrage quand l’essai confirme le flux USB. Brain reste dans l’autre slot. Une fois le lecteur arrêté, `modulox-fm1-probe --restore-brain /dev/ttyACM0` demande son retour. Le pont propose aussi la restauration par appui simultané de deux secondes sur les boutons gauche et droite du Modulox. Le firmware garde son écran d’attente et remplit l’I2S de silence lorsque son hôte est déconnecté.
+Explicit option `--service-install` in place of `--service-trial` makes the bridge the boot image when testing confirms USB flow. Brain stays in the other slot. Once the player is stopped, `modulox-fm1-probe --restore-brain /dev/ttyACM0` requests its return. The bridge also offers restoration by simultaneously pressing the left and right buttons of the Modulox for two seconds. The firmware keeps its idle screen and fills the I2S with silence when its host is disconnected.
 
-Lancer `control.py` avec `--continuous --device <chemin-du-pont>` pour retrouver le dernier paquet et relancer le lecteur quand le pont réapparaît. L’unité `modulox-fm1.service` attend l’exécutable et les fichiers de la façade dans `~/.local/lib/modulox-fm1`, ainsi qu’un lien `~/.local/share/modulox-fm1/bridge` vers le port stable sous `/dev/serial/by-id`. Copier l’unité sous `~/.config/systemd/user` et activer le service utilisateur pour une installation destinée à démarrer seule. Un gestionnaire utilisateur actif au démarrage du Pi permet l’exécution sans ouverture de session.
+Run `control.py` with `--continuous --device <chemin-du-pont>` to find the last packet and restart the player when the bridge reappears. Unit `modulox-fm1.service` expects the executable and facade files in `~/.local/lib/modulox-fm1`, as well as a link `~/.local/share/modulox-fm1/bridge` to the stable port under `/dev/serial/by-id`. Copy the unit under `~/.config/systemd/user` and activate the user service for an installation intended to start alone. A user manager active at Pi startup allows execution without logging in.
 
-L’accès depuis un autre ordinateur peut utiliser un tunnel SSH autorisé ou une adresse HTTPS sur le réseau. Pour cette seconde option, passer `--bind <IP-du-Pi> --https-origin https://<nom-du-pi>:8765 --certificate <certificat> --private-key <clé> --token-file <fichier>`. Le certificat doit être approuvé par le navigateur et correspondre au nom utilisé. Le navigateur demande l’identifiant `modulox` et la chaîne contenue dans le fichier, qui doit compter au moins 24 caractères ASCII imprimables. Le service reste local par défaut.
+Access from another computer can use an authorized SSH tunnel or HTTPS address on the network. For this second option, pass `--bind <IP-du-Pi> --https-origin https://<nom-du-pi>:8765 --certificate <certificat> --private-key <clé> --token-file <fichier>`. The certificate must be trusted by the browser and match the name used. The browser asks for the identifier `modulox` and the string contained in the file, which must be at least 24 printable ASCII characters. The service remains local by default.
 
-Sur le Pi 5, [Felucca 1.8.3](https://github.com/hugelton/Felucca/releases/tag/v1.8.3) et le [M‑VAVE V15](https://github.com/m-vave/fm1_open) ont aussi exécuté les 4,5 secondes du scénario avec LCD et PCM, en respectivement 3,15 et 3,84 secondes. Les 18 points de contrôle concordent avec la référence x86-64. Le V15 a utilisé son paquet de mise à jour relayé par le [Firmware Hub](https://thefirmwarehub.com/fw/mvave/FM-1_015.fwsc), empreinte SHA‑256 `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a`.
+On the Pi 5, [Felucca 1.8.3](https://github.com/hugelton/Felucca/releases/tag/v1.8.3) and [M‑VAVE V15](https://github.com/m-vave/fm1_open) also ran the 4.5 second scenario with LCD and PCM, in 3.15 and 3.84 seconds respectively. The 18 checkpoints match the x86-64 reference. The V15 used its update package relayed by the [Firmware Hub](https://thefirmwarehub.com/fw/mvave/FM-1_015.fwsc), SHA‑256 fingerprint `db1642b2b6fa5c2cccb11ffd13878068bb28601678d3644049f99dc40e7edb8a`.
 
-Sur le pont réutilisable du 32/16, Felucca 1.8.4 a envoyé 887 936 trames. Le V15 a ensuite démarré à froid sur le même pont et envoyé 2 072 896 trames. Les empreintes PCM entre émetteur et récepteur concordent et les deux sessions ont terminé sans trame manquante ni erreur I2S. Les réserves mesurées étaient de 3 456 à 3 840 trames pour Felucca et de 3 200 à 3 840 pour le V15. Le banc a vérifié le retour au même Brain.
+On the 32/16 reusable bridge, Felucca 1.8.4 sent 887,936 frames. The V15 then cold started on the same bridge and sent 2,072,896 frames. The PCM checksums between transmitter and receiver matched and both sessions completed with no missing frames or I2S errors. The measured reserves were 3,456 to 3,840 frames for Felucca and 3,200 to 3,840 for the V15. The bench verified the return to the same Brain.
 
-### Rafraîchissement de la dalle
+<a name="rafraîchissement-de-la-dalle"></a>
 
-Le lecteur détecte les colonnes modifiées dans chaque bande de huit lignes. Sur un pont compatible, il n’envoie que le rectangle modifié et compresse les suites de pixels RGB565 identiques. Une bande peu compressible peut toujours être transmise au format brut. Le lecteur impose un budget de 160 kB/s à l’écran pour préserver le flux audio. Le pont calcule une empreinte sur les pixels et coordonnées dessinés pour vérifier qu’ils correspondent aux données du lecteur.
+### Panel refresh
 
-Sur le Pi 5, deux exécutions du même scénario Felucca de 60 secondes ont utilisé un port série simulé et le décodeur C++ du pont. Le premier écran complet est passé de 704 à 122 ms. Le volume transmis pour l’écran est passé de 9 545 772 à 763 647 octets. Les deux modes ont produit les mêmes 2 651 136 trames PCM, avec l’empreinte `db4a3c5d` et sans manque dans le tampon simulé.
+The player detects changed columns in each eight-line band. On a compatible bridge, it only sends the modified rectangle and compresses the sequences of identical RGB565 pixels. A band that compresses poorly can still be transmitted in raw format. The player imposes a budget of 160 kB/s on the screen to preserve the audio stream. The bridge calculates a fingerprint on the drawn pixels and coordinates to verify that they match the player data.
 
-Sur le Modulox 32/16, les 30 premières bandes sont arrivées à la dalle en 144 puis 131 ms sur deux essais avec compression. Le temps part de l’ouverture de la session USB et s’arrête à la fin du dernier transfert SPI, après le démarrage du firmware invité sur le Pi.
+On the Pi 5, two runs of the same 60-second Felucca scenario used a simulated serial port and the bridge's C++ decoder. The first full screen went from 704 to 122 ms. The amount of display data fell from 9,545,772 to 763,647 bytes. Both modes produced the same 2,651,136 PCM frames, with the `db4a3c5d` fingerprint and no misses in the simulated buffer.
 
-Le test de démarrage a confirmé le pont dans le slot OTA, redémarré le S3, puis lancé le lecteur par un service systemd utilisateur temporaire sur le Pi 5. Le lecteur a ouvert automatiquement son dernier paquet Felucca 1.8.4 et répondu à un appui maintenu. La session a duré 125 secondes. À 115 secondes, le compteur logiciel était toujours à zéro trame manquante et la réserve mesurée était de 3 456 trames. Le service a terminé avec une vérification PCM et I2S réussie. Le test a ensuite restauré le build Brain d’origine dans `ota_0`. L’unité durable est fournie pour installation.
+On the Modulox 32/16, the first 30 bands arrived at the panel in 144 then 131 ms on two tests with compression. The time starts from the opening of the USB session and stops at the end of the last SPI transfer, after the guest firmware has started on the Pi.
 
-## Décision pour la suite
+Boot test confirmed the bridge in the OTA slot, restarted the S3, then launched the player by a temporary user systemd service on the Pi 5. The player automatically opened its latest Felucca 1.8.4 package and responded to a press and hold. The session lasted 125 seconds. At 115 seconds, the software counter was still at zero missing frames and the measured spare was 3,456 frames. The service finished with a successful PCM and I2S check. The test then restored the original Brain build to `ota_0`. The persistent systemd unit is supplied for installation.
 
-Retenir un hôte ARM64 pour le prototype de lecture temps réel des paquets FM‑1 d’origine. Le Pi 5 a exécuté le paquet directement et fourni les trames au Modulox à travers son USB existant. Le S3 reste l’interface avec la dalle et le codec. Ce montage de table permet de travailler sur les commandes et la latence sans modifier la carte.
+<a name="décision-pour-la-suite"></a>
 
-La qualification doit encore couvrir la latence analogique jusqu’au jack, les connecteurs MIDI avec un appareil externe et le modèle 16/8 sur un boîtier.
+## Next steps for the prototype
 
-### Rejouer l'accord de huit notes directement sur le S3
+Retain an ARM64 host for the prototype real-time reading of original FM-1 packets. The Pi 5 executed the package directly and delivered the frames to the Modulox through its existing USB. The S3 remains the interface with the panel and the codec. This bench setup allows you to work on controls and latency without modifying the card.
 
-Utiliser `FM1_PROBE_SCENARIO=midi8 FM1_PROBE_MHZ=40 FM1_STACK_COUNTER=1` avec `compact/build.sh`, puis compiler l'image de mesure avec `-D FM1_PROBE_SECONDS=900`. Le banc accepte de 30 à 240 MHz invités. Le scénario `midi8` transmet la même suite de notes MIDI que `--polyphony 40` sur ordinateur et garde les six mêmes limites de phase. Pour l'accord, lire `interval_us` à `guest_ms=6600` et `starved_halves` sur la ligne `phase=eight_notes`. Le budget est de 2 000 000 µs pour produire cet accord en temps réel. Le scénario par défaut reste celui des trois touches en façade. [Résultats matériels et comparaison avec Claude](PERFORMANCES.md#comparaison-avec-les-recherches-de-claude)
+Qualification still needs to cover analog latency to jack, MIDI connectors with external device and 16/8 model on a unit.
 
-## MIDI sur jack
+<a name="rejouer-laccord-de-huit-notes-directement-sur-le-s3"></a>
 
-Le firmware Brain initialise l’entrée MIDI TRS sur le GPIO 21 et laisse le TX à `UART_PIN_NO_CHANGE`. Le pont reprend l’entrée sur UART2 à 31 250 bit/s. Les octets rejoignent l’entrée MIDI TRS du firmware invité. Les relâchements envoyés par le navigateur ne concernent que ses propres notes et pédales.
+### Replay the eight-note chord directly on the S3
 
-Le FM‑1 invité émet par son USB MIDI virtuel. Quand le GPIO du circuit MIDI OUT du Modulox est confirmé, `-D FM1_MIDI_TX_GPIO=<gpio>` active le transfert de ces messages vers l’UART physique. La valeur par défaut conserve la sortie physique inactive. Le brochage de la sortie et les deux connecteurs restent à qualifier avec du matériel MIDI externe. [Ports décrits par RaspiAudio](https://raspiaudio.com/product/brain/)
+Use `FM1_PROBE_SCENARIO=midi8 FM1_PROBE_MHZ=40 FM1_STACK_COUNTER=1` with `compact/build.sh`, then compile the measurement image with `-D FM1_PROBE_SECONDS=900`. The bench accepts guest clocks from 30 to 240 MHz. The `midi8` scenario transmits the same sequence of MIDI notes as `--polyphony 40` on the computer and keeps the same six phase limits. For the chord, read `interval_us` to `guest_ms=6600` and `starved_halves` on line `phase=eight_notes`. The budget is 2,000,000 µs to render this chord in real time. The default scenario remains that of the three buttons on the front. [Hardware results and comparison with Claude](PERFORMANCES.md#comparaison-avec-les-recherches-de-claude)
 
-Le bouclage interne de l’UART, avec `-D FM1_LINK_SERVICE=ON -D FM1_MIDI_LOOPBACK_TEST=ON`, sert à vérifier le trajet numérique sans appareil MIDI branché. Cette image de test utilise `--service-trial` et revient à Brain. L’essai réel a transmis les six octets d’un Note On / Note Off sans perte. Felucca a produit un pic de 6 525, puis son signal est revenu sous 100 après le relâchement. Dans la même session, la façade a activé le haut-parleur à −30 dB puis l’a coupé, avec état confirmé par le codec. Le pont a traité 3 019 264 trames audio sans perte ni erreur I2S, puis le script a vérifié le retour au build Brain d’origine.
+<a name="midi-sur-jack"></a>
 
-Sur ce même boîtier, l’intervalle entre l’envoi de la note par l’UART et la fin du premier bloc DMA I2S contenant un échantillon d’amplitude absolue d’au moins 256 est passé de 121,5 à 76,0 ms après réduction de la réserve audio. Un bloc représente 5,8 ms. Le second essai a traité 80 accords de huit notes depuis l’API du navigateur. Sur l’ensemble des 3 019 264 trames, les empreintes PCM entre le Pi et l’I2S concordent, sans perte ni erreur. La réserve pendant les accords était de 1 152 à 1 408 trames. Le pic de mémoire résidente observé pour le lecteur sur le Pi était de 65,8 Mio. Le banc a vérifié le retour au même Brain.
+## MIDI jack
 
-Le réglage expérimental de `player.rs` utilisait `PREFILL=1792`, `STARTUP_FRAMES=3072` et une cible de 1 280 trames avec un gain de correction de 0,0000025. Le lecteur livré conserve la réserve standard de 3 584 trames. Le FM‑1 V15 a reproduit des coupures lors d’accords de huit notes avec les deux réserves sur le Pi 5. La validation précédente du V15 couvre le démarrage et le scénario de jeu plus léger.
+The Brain firmware initializes the MIDI TRS input on GPIO 21 and leaves the TX at `UART_PIN_NO_CHANGE`. The bridge resumes input on UART2 at 31,250 bps. The bytes join the MIDI TRS input of the guest firmware. The releases sent by the browser only concern its own notes and pedals.
 
-## Utiliser le kit sur le Pi 5
+The guest FM‑1 transmits via its virtual USB MIDI. When the GPIO of the Modulox MIDI OUT circuit is confirmed, `-D FM1_MIDI_TX_GPIO=<gpio>` activates the transfer of these messages to the physical UART. The default keeps the physical output inactive. The pinout of the output and the two connectors remain to be qualified with external MIDI hardware. [Ports described by RaspiAudio](https://raspiaudio.com/product/brain/)
 
-Décompresser l’archive dans un dossier de travail. `sha256sum -c SHA256SUMS` vérifie les fichiers. Choisir `modulox_sine_32m16m.bin` pour le 32/16 et `modulox_sine.bin` pour le 16/8. Les commandes `--service-trial` et `--service-install` décrites plus haut distinguent l’essai avec retour automatique de l’installation opt-in. Utiliser un fichier `.fwsc` d’origine fourni séparément et installer pySerial pour communiquer avec le Modulox.
+The internal loopback of the UART, with `-D FM1_LINK_SERVICE=ON -D FM1_MIDI_LOOPBACK_TEST=ON`, is used to verify the digital path without a MIDI device connected. This test image uses `--service-trial` and falls back to Brain. The actual test transmitted all six bytes of a Note On/Note Off without loss. Felucca produced a peak of 6,525, then its signal returned below 100 after the release. In the same session, the front panel activated the speaker at −30 dB and then muted it, with state confirmed by the codec. The bridge processed 3,019,264 audio frames without loss or I2S error, then the script verified the return to the original Brain build.
 
-Pour recréer l’archive à partir du dépôt, utiliser `package_bridge.py --arm64 <exécutable> --bridge-16 <image-16> --bridge-32 <image-32> --engine-license <licence-fm1-emu> --output <archive.zip>`.
+On this same box, the interval between the sending of the note by the UART and the end of the first I2S DMA block containing an absolute amplitude sample of at least 256 was reduced from 121.5 to 76.0 ms after reducing the audio reserve. One block represents 5.8 ms. The second test processed 80 eight-note chords from the browser API. Over all 3,019,264 frames, the PCM checksums between the Pi and the I2S match, without loss or error. The reserve during the chords was 1,152 to 1,408 frames. The peak resident memory observed for the player on the Pi was 65.8 MiB. The bench verified the return to the same Brain.
+
+The experimental setting of `player.rs` used `PREFILL=1792`, `STARTUP_FRAMES=3072` and a target of 1280 frames with a correction gain of 0.0000025. The delivered reader retains the standard reserve of 3,584 frames. The FM‑1 V15 reproduced clipping during eight-note chords with both reserves on the Pi 5. Previous validation of the V15 covers the startup and lighter playing scenario.
+
+<a name="utiliser-le-kit-sur-le-pi-5"></a>
+
+## Use the kit on the Pi 5
+
+Unpack the archive into a working folder. `sha256sum -c SHA256SUMS` checks the files. Choose `modulox_sine_32m16m.bin` for 16/32 and `modulox_sine.bin` for 8/16. The `--service-trial` and `--service-install` commands described above distinguish the test with automatic return from the opt-in installation. Use a separately supplied original `.fwsc` file and install pySerial to communicate with the Modulox.
+
+To recreate the archive from the repository, use `package_bridge.py --arm64 <exécutable> --bridge-16 <image-16> --bridge-32 <image-32> --engine-license <licence-fm1-emu> --output <archive.zip>`.
