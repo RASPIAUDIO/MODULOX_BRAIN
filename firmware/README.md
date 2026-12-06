@@ -1,657 +1,235 @@
 # Modulox Sine
 
-Prototype ESP-IDF pour le Modulox Brain (ESP32-S3 et WM8960). La sortie casque
-joue à 44,1 kHz avec 1 à 8 voix. Les anciens patches s’ouvrent à une voix.
-L’oscillateur interpole ses tables d’ondes en SRAM interne. La vélocité
-détermine le niveau de chaque note.
+ESP-IDF prototype for the Modulox Brain (ESP32-S3 and WM8960). The headphone output plays at 44.1 kHz with 1 to 8 voices. Old patches open with one voice. The oscillator interpolates wavetables stored in internal SRAM. Velocity determines the level of each note.
 
-La tâche audio et le pilote I²S tournent sur le cœur 1. La pile et la lecture
-MIDI USB et MIDI physique, les commandes et l’affichage tournent sur le cœur 0.
-Le MIDI transmet les notes par une file bornée. L'audio lit les paramètres modifiés à chaque bloc actif.
+The audio task and I²S driver run on core 1. The USB and physical MIDI inputs, controls, and display run on core 0. MIDI sends notes through a bounded queue. The audio task reads updated parameters for each active block.
 
-## Compiler dans VS Code
+<a name="compiler-dans-vs-code"></a>
 
-Ouvrir le dossier `firmware` comme dossier de travail, puis appuyer sur
-`Ctrl+Maj+B` pour compiler. Les mises à jour normales passent ensuite par
-l’éditeur USB ; la tâche ne flashe plus automatiquement le bootloader, les
-presets d’usine ou les métadonnées de démarrage.
-La tâche utilise ESP-IDF 5.4.1 et son environnement Python 3.11.
-Le script prend aussi en charge les variables `IDF_PATH` et
-`IDF_PYTHON_ENV_PATH` si elles sont déjà définies. Le premier build télécharge
-les dépendances TinyUSB.
+## Compile in VS Code
 
-En PowerShell, depuis ce dossier, les mêmes commandes sont disponibles.
+Open folder `firmware` as a working folder, then press `Ctrl+Shift+B` to compile. Normal updates then go through the USB editor. The task no longer automatically flashes the bootloader, factory presets, or boot metadata. The task uses ESP-IDF 5.4.1 and its Python 3.11 environment. The script also supports variables `IDF_PATH` and `IDF_PYTHON_ENV_PATH` if they are already defined. The first build downloads the TinyUSB dependencies.
+
+In PowerShell, from this folder, the same commands are available.
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\idf.ps1 build
 python .\tools\release.py
 ```
 
-Le fonctionnement A/B, la migration initiale, la fabrication et la procédure
-de récupération sont décrits dans [UPDATES.md](UPDATES.md). La commande brute
-`idf.py flash` reste réservée à la fabrication initiale : elle écrit aussi
-le firmware factory, les exemples d’usine et les métadonnées OTA.
+A/B operation, initial migration, manufacturing and recovery procedure are described in [UPDATES.md](UPDATES.md). The raw command `idf.py flash` remains reserved for initial manufacturing: it also writes factory firmware, factory examples and OTA metadata.
 
-## Essayer sur la carte
+<a name="essayer-sur-la-carte"></a>
 
-L'écran affiche le module actif, la valeur sélectionnée et les noms de ses
-paramètres en bas. **Osc** affiche la forme d’onde sur la page **Wave / PWM**.
-Le PWM règle le rapport cyclique de Square de 1 à 99 %. En allant à droite
-après PWM, la deuxième page présente **Pitch / Fine / Level**. Pitch
-transpose de −24 à +24 demi-tons et Fine ajuste de −100 à +100 cents.
-Les patches avec un réglage Octave sont convertis en demi-tons au chargement.
-Un patch peut proposer 125 formes utilisateur en plus des trois formes
-internes. La page Wave affiche leur nom et leur courbe. Le contenu PCM
-est chargé en SRAM au changement de Wave, à raison d’un seul cycle actif
-par oscillateur. Le moteur n’accède pas à la flash pendant son rendu.
-**ADSR** propose Attack, Decay, Sustain et Release. Les modules déclarent les
-libellés, les unités, les valeurs initiales, les limites et les pas de réglage.
+## Try it on the board
 
-**Filter** suit l'ADSR dans le menu et se place entre l'oscillateur et
-l'enveloppe dans la chaîne audio. Il propose **Bypass**, **Low-pass**,
-**High-pass** et **Band-pass**, avec **2 poles** ou **4 poles**, une fréquence
-de 20 Hz à 18 kHz et un réglage de résonance. En passe-bande, Cutoff règle la
-fréquence centrale et Reso resserre la bande. En passe-bas et passe-haut, Reso
-accentue la réponse autour de la coupure.
+The screen displays the active module, the selected value and its parameter names at the bottom. **Osc** displays the waveform on the **Wave / PWM** page. The PWM adjusts Square's duty cycle from 1 to 99%. Going right after PWM, the second page shows **Pitch / Fine / Level**. Pitch transposes from −24 to +24 semitones and Fine adjusts from −100 to +100 cents. Patches with an Octave setting are converted to semitones when loaded. A patch can provide 125 user shapes in addition to the three internal shapes. The Wave page displays their name and curve. The PCM content is loaded into SRAM when the Wave changes, with a single active cycle per oscillator. The engine does not access the flash while it is rendering. **ADSR** features Attack, Decay, Sustain and Release. The modules declare the labels, units, initial values, limits and adjustment steps.
 
-En 1.2, une courbe montre cutoff, résonance et pente, avec le mode et l'ordre
-indiqués en petit. Les captures de coefficients suivent les modulations à
-10 Hz sur une voix active. La courbe revient aux réglages de base sans voix
-active ou à partir de 80 % de charge audio. Les calculs graphiques restent sur
-le cœur d'affichage ; [RELEASE-1.2.md](RELEASE-1.2.md) détaille le budget et les tests.
+**Filter** follows ADSR in the menu and is placed between the oscillator and envelope in the audio chain. It offers **Bypass**, **Low-pass**, **High-pass** and **Band-pass**, with **2 poles** or **4 poles**, a frequency of 20 Hz to 18 kHz and a resonance setting. In bandpass, Cutoff adjusts the center frequency and Reso tightens the band. In low and high pass, Reso accentuates the response around the cutoff.
 
-Le filtre utilise les biquads ESP-DSP optimisés pour le S3, sur un seul bloc
-mono dans le graphe (utiliser Mono pour convertir une branche stéréo). Le cœur 0 calcule les coefficients des réglages
-manuels. Avec un LFO relié à Cutoff, le cœur audio calcule les coefficients
-par voix tous les quatre blocs et les interpole. Chaque voix garde son
-propre état de filtrage. Le bypass évite le traitement du filtre.
+In 1.2, a curve shows cutoff, resonance and slope, with mode and order shown in small letters. Coefficient captures follow modulations at 10 Hz on an active voice. The curve returns to basic settings when no voice is active or audio load reaches 80%. Graphics calculations remain on the display core; [RELEASE-1.2.md](RELEASE-1.2.md) details the budget and testing.
 
-Le pourcentage en haut à droite indique la part moyenne du budget d'un bloc
-utilisée par le traitement des notes et le rendu audio sur le cœur 1.
-L'attente I²S est exclue. La valeur est affichée au dixième et vérifiée une
-fois par seconde. Pour comparer deux réglages, maintenir une note le temps
-que la mesure se stabilise.
+The filter uses ESP-DSP biquads optimized for S3, on a single mono block in the graph (use Mono to convert a stereo branch). Core 0 calculates the coefficients for manual settings. With an LFO connected to Cutoff, the audio core calculates the coefficients per voice every four blocks and interpolates them. Each voice maintains its own filtering state. The bypass avoids filter processing.
 
-- Les boutons extérieurs sous l'écran parcourent les paramètres, puis passent
-  au module suivant.
-- L'encodeur modifie le paramètre en surbrillance.
-- Sur un paramètre, le bouton du milieu arme **MIDI Learn**. Bouger un
-  contrôleur CC USB ou DIN pour l’affecter au paramètre. Un second appui
-  annule l’écoute. Les CC suivent le canal MIDI sélectionné et utilisent
-  la plage du paramètre. **Save patch** mémorise les affectations.
-- Le bouton Menu à gauche ouvre ou ferme la liste des modules. L'encodeur
-  ou les boutons extérieurs parcourent la liste. Le bouton du milieu valide.
-  Les modules de même type sont regroupés (Osc, Osc 2, Osc 3, puis les autres
-  familles). Les menus affichent cinq lignes ; les pages de paramètres restent
-  inchangées.
-- Dans **Menu → Settings**, **Voices** règle la polyphonie, **Volume** pilote
-  la sortie casque du WM8960 et **MIDI Ch** sélectionne Omni ou un canal 1 à
-  16 pour les deux entrées MIDI. À 0 %, la sortie casque est coupée. À 77 %,
-  le gain est celui de l’ancien firmware.
+The percentage at the top right indicates the average share of a block's budget used by note processing and audio rendering on core 1. I²S wait is excluded. The value is displayed to the tenth and checked once per second. To compare two settings, hold a note while the measurement stabilizes.
+
+- The outer buttons below the screen cycle through settings, then move to the next module.
+- The encoder changes the highlighted parameter.
+- On a parameter, the middle button arms **MIDI Learn**. Move a USB or DIN CC controller to assign it to the parameter. A second press cancels listening. CCs follow the selected MIDI channel and use the parameter range. **Save patch** saves the assignments.
+- The Menu button on the left opens or closes the module list. The encoder or outer buttons cycle through the list. The middle button confirms the selection. Modules of the same type are grouped together (Osc, Osc 2, Osc 3, then the other families). Menus display five lines. The settings pages remain unchanged.
+- In **Menu → Settings**, **Voices** sets the polyphony, **Volume** controls the headphone output of the WM8960 and **MIDI Ch** selects Omni or a channel 1 to 16 for both MIDI inputs. At 0%, the headphone output is muted. At 77%, the gain is that of the old firmware.
 
 ## Patches
 
-Appuyer sur l'encodeur pour ouvrir **Categories**, tourner pour choisir une
-catégorie, puis valider avec le bouton central sous l'écran. Tourner pour
-choisir le patch dans cette catégorie et valider avec le bouton central pour
-le charger. Depuis les patches, un appui sur l'encodeur revient aux catégories ;
-depuis les catégories, il referme le menu. Le chargement coupe les notes en cours.
+Press the encoder to open **Categories**, turn to choose a category, then validate with the central button under the screen. Turn to choose the patch in this category and validate with the central button to load it. From the patches, pressing the encoder returns to the categories. From the categories, it closes the menu. Loading cuts the current notes.
 
-**User** apparaît toujours en premier. Les autres catégories n'apparaissent que
-si elles contiennent des patches : Bass, Lead, Pads, Keys, Pluck, Arp, FX, Drums.
-Les anciens patches sans champ `category` vont dans User. L'éditeur permet de
-choisir la catégorie dans **Réglages du patch**, puis de sauvegarder ou renvoyer
-le patch. Le champ JSON optionnel accepte `user`, `bass`, `lead`, `pad`, `keys`,
-`pluck`, `arp`, `fx`, `drums`. La sauvegarde depuis l'appareil conserve ce champ.
+**User** always appears first. The other categories only appear if they contain patches: Bass, Lead, Pads, Keys, Pluck, Arp, FX, Drums. Old patches without the `category` field go to User. The editor allows you to choose the category in **Patch settings**, then save or resend the patch. The optional JSON field accepts `user`, `bass`, `lead`, `pad`, `keys`, `pluck`, `arp`, `fx`, `drums`. Saving from the device retains this field.
 
-Dans **Menu → Settings**, aller à gauche depuis **Voices** (ou à droite
-après **MIDI Ch**) pour afficher **Save patch**. Valider avec le bouton central
-pour enregistrer les paramètres et réglages du patch actif. L’astérisque
-indique une modification effectuée depuis le dernier chargement ou la
-dernière sauvegarde. Si le même patch a été remplacé par USB entre-temps,
-**Reload patch** invite à le recharger avant de sauvegarder. Une sauvegarde
-d’un patch d’usine écrit sa version personnalisée dans la partition utilisateur.
-Sans sauvegarde, recharger un patch rétablit les valeurs enregistrées.
+In **Menu → Settings**, go left from **Voices** (or right after **MIDI Ch**) to display **Save patch**. Validate with the central button to save the parameters and settings of the active patch. The asterisk indicates a change made since the last load or save. If the same patch has been replaced by USB in the meantime, **Reload patch** prompts to reload it before saving. A backup of a factory patch writes its custom version to the user partition. Without saving, reloading a patch restores the saved values.
 
-- **Basic** reprend la chaîne Osc → Filter → ADSR.
-- **Triple Osc** somme trois oscillateurs dans Mix, puis traverse le même
-  filtre et la même enveloppe. Mix règle le niveau de chaque entrée et
-  normalise la somme par trois pour conserver de la marge.
+- **Basic** takes up the chain Osc → Filter → ADSR.
+- **Triple Osc** sums three oscillators in Mix, then passes through the same filter and envelope. Mix adjusts the level of each input and normalizes the sum by three to maintain headroom.
 
-Le moteur prépare le plan audio au chargement, puis exécute les modules
-dans l'ordre des dépendances sur le cœur 1. Il garde les chemins optimisés
-pour les deux chaînes ci-dessus. Les graphes personnalisés acceptent trois
-Osc, un Filter, un ADSR d’amplitude, un Mix, trois LFO, deux enveloppes Env,
-un MIDI, une Disto et un Delay au maximum, avec une seule Sortie
-et sans boucle audio. Chaque module doit contribuer à la Sortie. Les entrées inutilisées
-du Mix sont silencieuses et ses gains restent normalisés par trois.
+The engine prepares the audio plan for loading, then executes the modules in dependency order on core 1. It keeps the paths optimized for the above two chains. Custom graphs accept three Oscs, one Filter, one Amplitude ADSR, one Mix, three LFOs, two Env Envelopes, one MIDI, one Disto and one Delay at most, with a single Output and no audio loop. Each module must contribute to the Output. The Mix's unused inputs are silent and its gains remain normalized by three.
 
-**Disto** peut être placée dans la chaîne audio. Elle propose Soft, Hard,
-Drive et Mix. **Delay** traite la somme des voix, avec jusqu’à deux secondes
-par canal. Il peut être suivi d’autres traitements stéréo. Ses tampons
-sont réservés en RAM avant le chargement d’un patch qui l’utilise.
+**Disto** can be placed in the audio system. It offers Soft, Hard, Drive and Mix. **Delay** processes the sum of voices, with up to two seconds per channel. It can be followed by other stereo treatments. Its buffers are reserved in RAM before loading a patch that uses it.
 
-Les fichiers JSON d'usine dans `patches/` sont installés en SPIFFS lors
-d'un flash standard. Les patches envoyés par USB sont enregistrés dans la
-partition NVS `userpatches`, que le flash standard conserve. Un effacement
-complet de la flash efface aussi les patches utilisateur. Le moteur applique
-les réglages et le plan en RAM au chargement. Les tables d'ondes sont
-partagées entre les oscillateurs.
+The factory JSON files in `patches/` are installed in SPIFFS during a standard flash. Patches sent via USB are saved in the NVS partition `userpatches`, which standard flash keeps. A complete erase of the flash also erases the user patches. The engine applies the settings and plan in RAM upon loading. Wavetables are shared between oscillators.
 
-Le port série USB de l'application utilise DTR actif. Envoyer une commande
-ASCII terminée par LF et lire la réponse avant d'envoyer la suivante.
+The application's USB serial port uses active DTR. Send an LF-terminated ASCII command and read the response before sending the next one.
 
-- `LIST` renvoie `OK <nombre>\n`, puis une ligne `<index> <fichier>\n`
-  par patch, avec des index commençant à zéro.
-- `GET <index>` et `CATALOG` renvoient `OK <octets>\n` suivi d'un JSON.
-  Le catalogue fournit les ports, les limites d'instances et les paramètres.
-- `PUT <clé> <octets>` attend une clé utilisateur formée de `u` suivi de
-  13 chiffres hexadécimaux minuscules. Après `READY\n`, envoyer exactement
-  le nombre d'octets UTF-8 annoncé (4096 maximum). La réponse `OK <index>\n`
-  confirme l'écriture en flash. Une même clé remplace le patch utilisateur.
-  La banque contient jusqu'à 64 patches, exemples d'usine compris, dans la
-  limite des 128 Kio de NVS utilisateur. Le catalogue annonce `maxPatches: 64`
-  et `patchCategories: true`. Les samples et tables d'onde occupent leurs propres
-  partitions. La RAM contient seulement l'index de la banque et le patch actif.
-- Un échec renvoie `ERR\n` ou `ERR <cause>\n`.
+- `LIST` returns `OK <nombre>\n`, then one `<index> <fichier>\n` row per patch, with indexes starting at zero.
+- `GET <index>` and `CATALOG` return `OK <octets>\n` followed by JSON. The catalog provides ports, instance limits, and settings.
+- `PUT <clé> <octets>` expects a user key consisting of `u` followed by 13 lowercase hexadecimal digits. After `READY\n`, send exactly the number of UTF-8 bytes announced (4096 maximum). The response `OK <index>\n` confirms the flash write. The same key replaces the user patch. The bank contains up to 64 patches, including factory examples, within the limit of 128 KiB of user NVS. The catalog announces `maxPatches: 64` and `patchCategories: true`. Samples and wavetables occupy their own partitions. RAM contains only the bank index and the active patch.
+- Failure returns `ERR\n` or `ERR <cause>\n`.
 
-Les cycles utilisateur sont stockés dans la partition NVS `waves` de
-640 Kio. Chaque identifiant est le préfixe de 14 caractères hexadécimaux
-du SHA-256 des 2 048 octets PCM little-endian. Le tableau JSON `waves`
-fixe l’ordre des cycles, avec `Wave` égal à 3 pour le premier cycle
-utilisateur. L’USB expose `WHAS <id>`, `WGET <id>` et `WPUT <id>`.
-Le transfert binaire utilise 32 octets pour le nom terminé par NUL, puis
-2 048 octets PCM. Si la partition est pleine, l’éditeur demande `WGC`
-pour récupérer la place des cycles sans référence dans les patches
-enregistrés et dans le patch en cours.
+User cycles are stored in the 640 KiB NVS partition `waves`. Each identifier is the 14-character hexadecimal SHA-256 prefix of the 2,048 little-endian PCM bytes. The JSON array `waves` sets the order of the cycles, with `Wave` equal to 3 for the first user cycle. USB exposes `WHAS <id>`, `WGET <id>` and `WPUT <id>`. The binary transfer uses 32 bytes for the NUL-terminated name, then 2048 PCM bytes. If the partition is full, the editor asks `WGC` to recover the place of cycles without reference in the recorded patches and in the current patch.
 
-Les formats JSON versions 2 et 3 décrivent chaque câble par `[source, cible, entrée]`.
-L'entrée est numérotée à partir de zéro, et `out` désigne la sortie matérielle.
-Les réglages absents utilisent la valeur initiale du module. Les fichiers
-d'usine au format version 1 restent lisibles. La version 3 impose les
-formats mono/stéréo des ports et une sortie stéréo explicite.
+JSON version 2 and 3 formats describe each cable as `[source, cible, entrée]`. The input is numbered starting from zero, and `out` designates the hardware output. Missing settings use the initial value of the module. Factory files in version 1 format remain readable. Version 3 imposes mono/stereo port formats and an explicit stereo output.
 
-L’éditeur relie le **LFO** aux entrées de modulation bleues. Le LFO est
-partagé entre les voix et repart de la phase zéro à chaque Note On accepté.
-Il propose Sine, Square, Triangle, une fréquence de
-0,05 à 20 Hz et une profondeur bipolaire de −100 à +100 %. **Level** décale
-la modulation de −100 à +100 % autour de la valeur de base. Le moteur borne
-les extrémités du balayage avant d’appliquer la forme d’onde. La page LFO
-affiche la courbe sur une à huit périodes et la valeur du paramètre
-sélectionné. Le format
-`modulations` utilise `[source, cible, nom de l’entrée]` et `settings`
-contient les réglages du patch. Le LFO peut cibler Pitch et Level sur la
-Sortie, Pitch, Level et PWM par Osc, ainsi que Cutoff et Reso sur Filter.
-Avec un LFO relié à Cutoff, la fréquence de base correspond au do central
-(MIDI 60), puis suit la note de chaque voix à raison d’une octave par octave
-jouée. À 25 % de Depth, le LFO balaie une octave de chaque côté du centre
-tant qu’il reste entre 20 Hz et 18 kHz. Level décale le centre d’une octave
-par 25 points. Les patches existants qui modulent Cutoff adoptent ce balayage.
-Le Level de Sortie agit sur le signal audio. Le réglage Volume agit sur
-le codec. Le Pitch global et individuel ajoutent chacun jusqu’à ±200 cents.
+The editor connects the **LFO** to the blue modulation inputs. The LFO is shared between the voices and starts from phase zero with each Note On accepted. It offers Sine, Square, Triangle, a frequency of 0.05 to 20 Hz and a bipolar depth of −100 to +100%. **Level** shifts the modulation from −100 to +100% around the base value. The engine bounds the ends of the sweep before applying the waveform. The LFO page displays the curve over one to eight periods and the value of the selected parameter. The `modulations` format uses `[source, cible, nom de l’entrée]` and `settings` contains the patch settings. The LFO can target Pitch and Level on the Output, Pitch, Level and PWM by Osc, as well as Cutoff and Reso on Filter. With an LFO connected to Cutoff, the base frequency corresponds to middle C (MIDI 60), then follows the note of each voice at the rate of one octave per octave played. At 25% Depth, the LFO sweeps an octave either side of center as long as it stays between 20 Hz and 18 kHz. Level shifts the center of an octave by 25 points. Existing patches that modulate Cutoff adopt this sweep. The Output Level affects the audio signal. The Volume setting affects the codec. Overall and Individual Pitch each add up to ±200 cents.
 
-Dans l’éditeur, les ports MIDI violets relient des sorties et des entrées
-de même nom. En présence du module **MIDI**, connecter Pitch à chaque
-oscillateur qui doit suivre le clavier et Velocity à chaque oscillateur
-dont le volume doit suivre la vélocité. Sans connexion Pitch, l’oscillateur
-part du do central (MIDI 60). L’entrée Trigger force la remise à zéro de
-sa phase. Sur un LFO, Pitch règle la vitesse autour du do central,
-Velocity multiplie Depth et Trigger relance le cycle. Une enveloppe **Env**
-produit un signal de modulation par voix. Elle se déclenche sur les notes
-en câblage implicite, ou par Gate/Trigger si le module MIDI est présent.
-Les patches sans module MIDI conservent leur comportement de clavier et
-de redéclenchement des LFO.
+In the editor, purple MIDI ports connect outputs and inputs of the same name. In the presence of the **MIDI** module, connect Pitch to each oscillator which must follow the keyboard and Velocity to each oscillator whose volume must follow the velocity. Without a Pitch connection, the oscillator starts from middle C (MIDI 60). The Trigger input forces the reset of its phase. On an LFO, Pitch sets the speed around middle C, Velocity multiplies Depth and Trigger restarts the cycle. An **Env** envelope produces one modulation signal per voice. It is triggered on notes with implicit wiring, or by Gate/Trigger if the MIDI module is present. Patches without a MIDI module retain their keyboard and LFO retriggering behavior.
 
-Les câbles MIDI sont stockés dans `modulations` avec un quatrième champ
-qui donne la sortie MIDI. Les affectations apprises prennent la forme
-`midiLearn: [[id, paramètre, numéroCC]]`. L’identifiant `$settings`
-désigne les réglages du patch.
+MIDI cables are stored in `modulations` with a fourth field which gives MIDI output. The learned assignments take the form `midiLearn: [[id, paramètre, numéroCC]]`. The identifier `$settings` designates the patch settings.
 
-Le port série de l'application est distinct du port de programmation
-affiché par le bootloader. L'interface USB MIDI reste disponible en parallèle.
+The application serial port is separate from the programming port displayed by the bootloader. The USB MIDI interface remains available in parallel.
 
-1. Brancher le Modulox et choisir son port de programmation à la place de
-   `COMx`. Si nécessaire, mettre la carte en mode bootloader pour faire
-   apparaître le port. Le flash remplace le firmware en cours.
-2. Après le redémarrage, brancher un casque sur le Modulox. Dans un logiciel
-   MIDI sur l'ordinateur, envoyer des notes à la sortie **Modulox Sine**.
-3. Envoyer A4 (note MIDI 69) et la maintenir. On doit entendre un sinus de
-   440 Hz avec les réglages initiaux, puis son extinction au Note Off.
-   Un Note On de vélocité zéro déclenche aussi le relâchement.
+1. Plug in the Modulox and choose its programming port instead of `COMx`. If necessary, put the card in bootloader mode to reveal the port. The flash replaces the current firmware.
+2. After restarting, plug a headset into the Modulox. In MIDI software on the computer, send notes to output **Modulox Sine**.
+3. Send A4 (MIDI note 69) and hold. You should hear a sine of 440 Hz with the initial settings, then its extinction at Note Off. A Note On of zero velocity also triggers the release.
 
-Le port USB natif présente les interfaces MIDI et série après démarrage. Si le port COM de
-programmation disparaît, repasser par le bootloader pour flasher à nouveau.
-## Sampler et partition de samples
+Native USB port presents MIDI and serial interfaces after boot. If the programming COM port disappears, go back through the bootloader to flash again.
+<a name="sampler-et-partition-de-samples"></a>
 
-Le Sampler utilise la partition SPIFFS `samples` de 10 Mio. Son premier
-déploiement demande un flash du bootloader et de la table de partitions
-avec la commande `flash` habituelle. Les adresses de `userpatches`
-et `waves` restent identiques. Au premier démarrage, le firmware initialise
-la partition samples si son espace est vierge.
+## Sampler and sample partition
 
-Le stockage utilise du PCM mono 16 bits à 44,1 kHz. Chaque fichier fait au
-plus 1 Mio. Le transfert USB vérifie le hash avant de rendre le fichier
-visible. Seuls les fichiers référencés dans le patch choisi sont chargés
-en PSRAM et le moteur audio lit ces buffers. Le catalogue USB expose le
-Sampler quand la partition et la PSRAM sont accessibles.
+The Sampler uses the 10 MiB SPIFFS partition `samples`. Its first deployment requires a flash of the bootloader and partition table with the usual `flash` command. The addresses of `userpatches` and `waves` remain the same. At first startup, the firmware initializes the samples partition if its space is empty.
 
-## Horloge et Sync In
+Storage uses 16-bit mono PCM at 44.1 kHz. Each file is at most 1 MiB. The USB transfer verifies the hash before making the file visible. Only the files referenced in the chosen patch are loaded into PSRAM and the audio engine reads these buffers. The USB catalog exposes the Sampler when the partition and PSRAM are accessible.
 
-Le jack Sync In reprend GPIO48 et le pull-down de `libraries/groovuino/mb.h`.
-L’interruption capture les fronts montants et leur horodatage, puis transmet
-les événements à la tâche audio par une file fixe. Les réceptions de notes
-et d’horloge utilisent des files distinctes. La tâche audio applique les
-événements au début d’un bloc de 32 échantillons (environ 0,73 ms à 44,1 kHz).
-Le filtrage des fronts accepte un intervalle minimum de 1 ms.
+<a name="horloge-et-sync-in"></a>
 
-Le champ JSON `routings` contient des tuples
-`[source, destination, entrée, sortie]`. Value utilise une sortie CV.
-Trigger et Reset acceptent Trigger ou Reset d’un Clock, ou Trigger d’un
-MIDI/Arpeggiator. Run accepte uniquement Run d’un Clock.
-Les paramètres ordinaires restent dans `modulations` et l’audio dans
-`connections`. Le compilateur prépare l’ordre des utilitaires et détecte
-les boucles de CV avant d’installer le patch.
+## Clock and Sync In
 
-L’horloge générale, les modes Sync et les nouveaux modules sont facultatifs.
-Les anciens patches conservent les valeurs initiales Free pour LFO et Delay.
-Les deux buffers du Delay sont alloués à la préparation du patch. La ligne
-gauche préfère la RAM interne avec une réserve de 48 Kio ; la seconde
-préfère la PSRAM. Chorus et Rotary gardent aussi une réserve de 48 Kio
-lors de leurs allocations. Aucun de ces buffers n’est alloué pendant le rendu.
+The Sync In jack includes GPIO48 and the pull-down of `libraries/groovuino/mb.h`. The interrupt captures rising edges and their timestamps, then transmits the events to the audio task via a fixed queue. Note and clock receptions use separate queues. The audio task applies events at the start of a block of 32 samples (approximately 0.73 ms at 44.1 kHz). Edge filtering accepts a minimum interval of 1 ms.
 
-## Extension VA
+JSON field `routings` contains `[source, destination, entrée, sortie]` tuples. Value uses CV output. Trigger and Reset accept Trigger or Reset from a Clock, or Trigger from a MIDI/Arpeggiator. Run only accepts Run from a Clock. Regular settings remain in `modulations` and audio in `connections`. The compiler prepares the utility order and detects CV loops before installing the patch.
 
-Unisson et glide n’utilisent aucune allocation pendant le rendu. Les
-oscillations d’un Osc partagent sa table en SRAM. Detune utilise les tables
-de rapports pré-calculées ; à Unison=1 le mélange des copies est sauté.
-Mix=100 lit uniquement la couche d’unisson, Mix=0 uniquement le son simple
-(les phases des copies continuent d’avancer). Les états d’oscillation sont
-propres à chaque voix ; les copies partagent filtre et enveloppes.
+General clock, Sync modes and new modules are optional. Older patches retain the initial Free values for LFO and Delay. The two Delay buffers are allocated to patch preparation. The left line prefers internal RAM with a reserve of 48 KiB. The second prefers PSRAM. Chorus and Rotary also keep a reserve of 48 KiB during their allocations. None of these buffers are allocated during rendering.
 
-Le glide interpole la hauteur en demi-tons, puis les rapports de fréquence
-pré-calculés. Les incréments de phase sont interpolés à chaque échantillon
-entre les bornes du bloc, sans exponentielle dans la boucle des oscillateurs.
-Il suit aussi la transposition du Sampler (hors Drum) et du Granulizer à la
-cadence de bloc. Le mode mono conserve jusqu’à 64 identités source/canal/note
-dans une pile fixe. Les nouvelles options sont facultatives : Poly, Glide
-Off et Unison=1 préservent le comportement des anciens patches.
+<a name="extension-va"></a>
 
-Noise, Sub, VCA, Ring Mod et Wavefolder gardent leurs slots historiques
-27 à 31. Les masques de modules et de modulations utilisent
-64 bits ; les anciens indices sont conservés. Le catalogue annonce
-`vaExpansion: true`. Les indices des anciens paramètres et affectations CC
-restent stables, et la limite des paramètres/settings passe à 12.
+## VA extension
 
-Le VCA lisse le gain sur un bloc et laisse terminer les enveloppes CV après
-Note Off. Les deux entrées du Ring Mod sont validées au chargement. Le
-Wavefolder opère à la fréquence audio nominale, avec un filtre de suppression
-du continu à 20 Hz ; il ne comporte pas de suréchantillonnage.
+Unison and glide do not use any allocations during rendering. The oscillations of an Osc share its table in SRAM. Detune uses pre-computed reporting tables. At Unison=1 the mixing of copies is skipped. Mix=100 only plays the unison layer, Mix=0 only the simple sound (the copy phases continue to advance). Oscillation states are specific to each voice. Copies share filter and envelopes.
 
-## Graphe stéréo
+The glide interpolates the pitch into semitones, then the pre-calculated frequency ratios. The phase increments are interpolated at each sample between the terminals of the block, without exponential in the oscillator loop. It also follows the transposition of the Sampler (excluding Drum) and the Granulizer at the block cadence. Mono mode maintains up to 64 source/channel/note identities in a fixed stack. The new options are optional: Poly, Glide Off and Unison=1 preserve the behavior of old patches.
 
-Le catalogue expose `stereoGraph: true`, `inputChannels`, `outputChannels`
-et `sharedEffect`. Les slots 32–39 ajoutent trois Pan, Chorus, Rotary,
-Stereo, Mono et Stereo Mix. Les masques de sélection des menus sont aussi
-sur 64 bits ; les convertisseurs sans paramètres sont omis de ces menus.
-Les paramètres des modules et le format des câbles MIDI/CV sont conservés.
+Noise, Sub, VCA, Ring Mod and Wavefolder keep their historical slots 27 to 31. Module and modulation masks use 64 bits. Old clues are preserved. The catalog announces `vaExpansion: true`. The indices of old parameters and CC assignments remain stable, and the parameter limit increases to 12.
 
-Le compilateur distingue les nœuds par voix des effets communs et de leurs
-successeurs. Il prépare jusqu’à douze bus de sommation, utilisés uniquement
-aux frontières entre ces parties. Les buffers mono ne sont pas doublés :
-huit buffers droits sont réservés aux seuls slots pouvant produire L/R.
-Les chemins Basic/Triple mono conservent leur rendu direct. Les tables de
-sinus existantes servent au Pan et aux modulations des effets.
+The VCA smoothes the gain on a block and lets the CV envelopes finish after Note Off. Both Ring Mod inputs are validated upon loading. The Wavefolder operates at the nominal audio frequency, with a DC suppression filter at 20 Hz. It does not involve oversampling.
 
-Chorus, Delay et Rotary sont traités une seule fois par bloc, après la somme
-des voix. Une branche sèche peut rejoindre un effet commun via Stereo Mix.
-Mono permet aussi de retourner à Filter, VCA, Disto ou Wavefolder communs.
-Le compilateur refuse un ADSR audio ou une commande par voix dans cette
-partie commune. La validation des modules contrôle leurs formats de ports.
+<a name="graphe-stéréo"></a>
 
-Les patches versions 1/2 gardent leur rendu mono historique. Le nouveau
-Mode du Delay reste utilisable depuis ces patches sur le synthé, car leur
-Delay était terminal. À l’ouverture, l’éditeur migre vers la version 3 en
-insérant des convertisseurs visibles. Le limiteur final applique un gain
-commun aux deux canaux, déterminé par la plus grande crête, pour préserver
-la position stéréo. L’aperçu des samples est ajouté aux deux canaux en sortie.
+## Stereo graph
+
+The catalog exhibits `stereoGraph: true`, `inputChannels`, `outputChannels` and `sharedEffect`. Slots 32–39 add three Pan, Chorus, Rotary, Stereo, Mono and Stereo Mix. The menu selection masks are also 64 bits. Converters without parameters are omitted from these menus. Module settings and MIDI/CV cable format are retained.
+
+The compiler distinguishes nodes by voice from common effects and their successors. He prepares up to twelve warning buses, used only at the borders between these parts. The mono buffers are not doubled: eight straight buffers are reserved only for slots that can produce L/R. Basic/Triple mono paths retain their direct rendering. Existing sine tables are used for pan and effect modulations.
+
+Chorus, Delay and Rotary are processed only once per block, after the sum of the voices. A dry branch can join a common effect via Stereo Mix. Mono also allows you to return to common Filter, VCA, Disto or Wavefolder. The compiler refuses an audio ADSR or a voice command in this common part. Module validation controls their port formats.
+
+Version 1/2 patches keep their historic mono rendering. The new Delay Mode remains usable from these patches on the synth, because their Delay was terminal. When opened, the editor migrates to version 3 by inserting visible converters. The final limiter applies a common gain to both channels, determined by the largest peak, to preserve stereo position. The sample preview is added to both output channels.
 
 ## Reverb (1.4.0)
 
-Le module **Reverb** est un effet stéréo commun, limité à une instance par
-patch version 3. Placer Pan ou Stereo avant lui pour une source mono ;
-il peut être suivi de Delay, Chorus, Rotary, Stereo Mix ou Mono. Ses cinq
-paramètres acceptent un LFO/utilitaire global et MIDI Learn : **Decay**
-(200–10 000 ms, décroissance nominale sans damping), **Damping** (0–100 %, amortissement des aigus),
-**Pre-delay** (0–100 ms), **Width** (0–100 %, largeur de la réverbération)
-et **Mix** (0–100 %, 0 conserve exactement le signal sec).
+The **Reverb** module is a common stereo effect, limited to one instance per version 3 patch. Place Pan or Stereo before it for a mono source. It can be followed by Delay, Chorus, Rotary, Stereo Mix or Mono. Its five parameters accept a global LFO/utility and MIDI Learn: **Decay** (200–10,000 ms, nominal decay without damping), **Damping** (0–100%, treble damping), **Pre-delay** (0–100 ms), **Width** (0–100%, reverb width) and **Mix** (0–100%, 0 keeps the dry signal exactly).
 
-Le réseau de huit délais à matrice orthogonale, ses diffuseurs d'entrée et
-le prédélai stéréo utilisent 99 792 octets de buffers float en PSRAM,
-alloués uniquement à la préparation d'un patch qui utilise Reverb. Les états
-et paramètres restent en SRAM interne. Les buffers sont conservés pour les
-chargements suivants ; un échec d'allocation refuse le nouveau patch.
-Le rendu ne fait ni allocation ni effacement de buffer. Le reset masque
-les données précédentes par des compteurs. Les réglages sont lissés sur un
-bloc ; les gains de feedback sont recalculés seulement si Decay change.
-La queue continue après Note Off et se réinitialise au changement de patch.
+The array of eight orthogonal matrix delays, its input streamers, and the stereo predelay use 99,792 bytes of float buffers in PSRAM, allocated solely for preparing a patch that uses Reverb. States and parameters remain in internal SRAM. The buffers are preserved for subsequent loads. An allocation failure refuses the new patch. Rendering does not allocate or clear buffers. The reset hides the previous data with counters. The settings are smoothed on a block. Feedback gains are recalculated only if Decay changes. The queue continues after Note Off and resets when the patch changes.
 
-Les profils 8/16 Mio de PSRAM partagent cet algorithme et les partitions
-restent identiques. Le catalogue annonce `reverb: true` ; l'éditeur permet
-la préparation hors ligne et bloque l'envoi vers un firmware sans Reverb.
-`tests/run-reverb-test.cmd` vérifie les réponses impulsionnelles, la décroissance,
-le damping, le prédélai, la largeur, le signal sec, le reset, les bornes CV,
-la stabilité et les queues dans un graphe à huit voix. La charge temps réel
-et la qualité sonore doivent encore être vérifiées sur les cartes physiques.
+The 8/16 MiB PSRAM profiles share this algorithm and the partitions remain the same. The catalog announces `reverb: true`. The editor allows offline preparation and blocks sending to firmware without Reverb. `tests/run-reverb-test.cmd` checks impulse responses, decay, damping, predelay, width, dry signal, reset, CV bounds, stability and tails in an eight-way graph. Real-time loading and sound quality still need to be verified on physical cards.
 
 ## FM4
 
-Le slot 40 ajoute une source mono FM4, à quatre opérateurs sinusoïdaux et
-huit architectures avec feedback sur le premier opérateur. Le catalogue
-annonce `fm4: true`. Les ports MIDI sont Pitch, Velocity et Trigger ; les
-entrées CV sont Pitch, Depth, Feedback et Level. Les ADSR sont propres aux
-opérateurs et leurs relâchements maintiennent la voix active sans ADSR audio
-supplémentaire. Le moteur ne calcule pas les voix éteintes.
+Slot 40 adds a mono FM4 source, with four sinusoidal operators and eight architectures with feedback on the first operator. The catalog announces `fm4: true`. The MIDI ports are Pitch, Velocity and Trigger. CV inputs are Pitch, Depth, Feedback and Level. ADSRs are operator specific and their releases keep the voice active without additional audio ADSR. The engine does not calculate muted voices.
 
-Les phases utilisent des accumulateurs 32 bits et les tables sinus en SRAM
-déjà présentes. La modulation de phase est calculée à chaque échantillon,
-avec multiplication entière et débordement non signé ; les fréquences et
-coefficients sont préparés à la cadence de bloc. Aucun buffer n’est alloué
-pendant le rendu. Les réglages de niveau et de profondeur sont lissés.
-Ce moteur n’est pas une émulation exacte des registres, enveloppes ou
-convertisseurs du YM2612, et ne comporte pas d’import DX7.
+The phases use 32-bit accumulators and the SRAM sine tables already present. The phase modulation is calculated at each sample, with integer multiplication and unsigned overflow. Frequencies and coefficients are prepared at block rate. No buffer is allocated during rendering. Level and depth adjustments are smoothed. This engine is not an exact emulation of the YM2612 registers, envelopes or converters, and does not feature a DX7 import.
 
-FM4 expose trente paramètres. Les lignes des autres modules restent à
-douze éléments : seuls FM4 et sa ligne MIDI Learn disposent du stockage
-étendu. Les pages de paramètres sont décrites par le module, et les
-masques de présence des paramètres passent sur 64 bits. Le buffer de
-réponse du catalogue USB passe à 20 Kio (24 Kio depuis 1.6.0), avec la même limite dans l’éditeur.
+FM4 exposes thirty parameters. The lines of the other modules remain at twelve elements: only FM4 and its MIDI Learn line have extended storage. The parameter pages are described by the module, and the parameter presence masks change to 64 bits. The USB catalog response buffer increases to 20 KiB (24 KiB since 1.6.0), with the same limit in the editor.
 
-FM est ajouté en fin de liste des paramètres du premier Osc uniquement.
-Osc 2 est une dépendance audio implicite d’Osc 1 lorsqu’ils sont tous deux
-présents, même sans câble audio en sortie d’Osc 2. Le modulateur est lu
-avant son gain de sortie et calculé une seule fois par voix ; FM=0 conserve
-le chemin sans modulation. L’ordre de rendu inclut cette dépendance dans
-les chemins génériques et optimisés. Les anciens indices de paramètres
-et les patches sans FM restent compatibles.
+FM is added at the end of the parameter list of the first Osc only. Osc 2 is an implicit audio dependency of Osc 1 when both are present, even without an audio cable output from Osc 2. The modulator is read before its output gain and calculated only once per voice. FM=0 keeps the path without modulation. The rendering order includes this dependency in both generic and optimized paths. Old parameter indices and patches without FM remain compatible.
 
-## Entrée audio et enregistrement
+<a name="entrée-audio-et-enregistrement"></a>
 
-I2S0 fonctionne maintenant en duplex : TX conserve ses réglages, RX reçoit
-sur GPIO4, avec les mêmes horloges, format MSB/left-justified, 16 bits et
-44,1 kHz. RX possède quatre buffers DMA de 32 frames stéréo. Son canal
-reste désactivé hors enregistrement et hors patch utilisant INPUT, sans lecture
-ni copie d’entrée dans la boucle normale d’un patch sans INPUT. Le callback de débordement RX est en IRAM ;
-une perte de données ou une erreur de lecture interrompt la prise et
-affiche Input error.
+## Audio input and recording
 
-Le WM8960 reprend les connexions INPUT1 → PGA → boost → ADC du Granulizer
-Arduino : PGA à 0 dB, boost à +29 dB, ADC numérique à 0 dB. Aucun retour
-direct de l’entrée vers le casque n’est activé. La capture garde le canal
-gauche, comme l’ancien projet ; les fichiers restent compatibles avec les
-sources mono existantes. Le niveau analogique et l’entrée effective restent
-à vérifier sur le matériel.
+I2S0 now works in duplex: TX keeps its settings, RX receives on GPIO4, with the same clocks, MSB/left-justified format, 16 bits and 44.1 kHz. RX has four DMA buffers of 32 stereo frames. Its channel remains deactivated outside recording and outside patches using INPUT, without reading or copying inputs in the normal loop of a patch without INPUT. The RX overflow callback is in IRAM. A loss of data or a read error interrupts the capture and displays Input error.
 
-Le buffer de prise fait au maximum 220 500 échantillons, soit 441 000 octets
-en PSRAM. La tâche audio copie les blocs RX en mono et publie la prise
-complète après désactivation de RX. Le graphe et les notes MIDI sont
-suspendus pendant la capture et la sauvegarde. Une tâche dédiée sur le
-cœur de contrôle calcule le hash puis écrit la prise via un tampon SRAM
-de 4 Kio. Aucun accès flash ni allocation n’a lieu dans la capture audio.
-En cas d’échec de sauvegarde, le buffer reste disponible pour Retry.
+The WM8960 uses the INPUT1 → PGA → boost → ADC connections of the Arduino Granulizer: PGA at 0 dB, boost at +29 dB, digital ADC at 0 dB. No direct feedback from the input to the headphones is enabled. The capture keeps the left channel, like the old project. Files remain compatible with existing mono sources. The analog level and the effective input remain to be verified on the hardware.
 
-Avant le hash et l’écriture, `Recording::prepare` traite le PCM en place :
-coupe de 30 ms en tête et 170 ms en queue, fondu de 2 ms aux deux bords,
-puis normalisation de crête à 32767. Le budget de coupe est limité à la
-moitié d’une prise courte. Le calcul traite correctement -32768 et le
-silence, sans allocation. `recording_prepared` empêche un nouveau traitement
-lors d’un Retry ; le hash et la durée portent sur le PCM traité. La tâche
-de stockage reste sur le cœur de contrôle, sous la priorité de l’affichage.
-L’état Processing/Saving affiche un message global sans charger de sample
-ni lire ses métadonnées en flash.
+The tap buffer has a maximum of 220,500 samples, or 441,000 bytes in PSRAM. The audio task copies the RX blocks to mono and publishes the full take after disabling RX. The graph and MIDI notes are paused during capture and saving. A dedicated task on the control core calculates the hash then writes the socket via a 4 KiB SRAM buffer. No flash access or allocation takes place in audio capture. In the event of a backup failure, the buffer remains available for Retry.
 
-SampleStore sérialise ses accès et réserve l’écriture à la prise ; une
-transaction USB existante n’est pas interrompue pour commencer une prise.
-Le nom est séparé du PCM et peut être remplacé sans changer le hash. Les
-fichiers de noms utilisent un remplacement avec copie de secours `.old`,
-lisible après une interruption. Le commit PCM vérifie le hash et utilise
-le fichier temporaire existant. Deux prises identiques partagent le même
-fichier. Le sample sélectionné dans la bibliothèque est chargé en PSRAM et
-peut être écouté indépendamment du patch.
+Before hashing and writing, `Recording::prepare` processes the PCM in place: 30 ms cut at the head and 170 ms at the tail, 2 ms fade at both edges, then peak normalization to 32767. The cut budget is limited to half of a short take. The calculation correctly processes -32768 and silence, without allocation. `recording_prepared` prevents new processing during a Retry. The hash and duration relate to the PCM processed. The storage task remains on the control core, under display priority. The Processing/Saving state displays a global message without loading a sample or reading its metadata in flash.
 
-L’affichage Samples garde le nom et les métadonnées en cache. Un changement
-de sample fournit déjà son nom ; une nouvelle lecture n’a lieu que si la
-révision du stockage change, notamment après un renommage USB. Le suivi
-périodique du temps d’enregistrement ne relit pas ces fichiers, et aucune
-actualisation de métadonnées n’est effectuée pendant une prise/sauvegarde.
+SampleStore serializes its accesses and reserves writing at the socket. An existing USB transaction is not interrupted to begin a take. The name is separate from the PCM and can be replaced without changing the hash. Name files use a fallback replacement `.old`, readable after an interruption. The PCM commit checks the hash and uses the existing temporary file. Two identical takes share the same file. The sample selected in the library is loaded into PSRAM and can be listened to independently of the patch.
 
-Le premier écran du Sampler montre Sample/Play/Start/End et les deux
-repères de tranche. Le module fournit `menu_order` et ses pages dans
-`ModuleParameters` : seuls les indices de présentation sont réordonnés.
-Les paramètres JSON et MIDI Learn gardent leurs indices historiques.
-Les CC utilisent `parameter_position` pour retrouver la position visible.
-La courbe est mise en cache sur cet écran ; déplacer les bornes redessine
-les repères sans accès aux fichiers. Le Granulizer garde ses pages actuelles.
+The Samples view keeps the name and metadata cached. A sample change already provides its name. A new reading only takes place if the storage revision changes, especially after a USB rename. Periodic recording time tracking does not replay these files, and no metadata refreshes are performed during a take/save.
 
-Le catalogue annonce `sampleLibrary`, `audioRecording` et
-`maxRecordingSeconds: 5`. **SLIST offset** renvoie un objet JSON contenant
-au plus 32 `items` (`id`, `name`, `bytes`) et `next` (offset suivant ou null).
-SGET récupère le PCM et SNAME renomme un sample existant. Les nouvelles
-commandes reçues pendant une prise renvoient `ERR recording-busy`.
-Les partitions ne changent pas : `app-flash` suffit pour cette mise à jour.
+The first Sampler screen shows Sample/Play/Start/End and the two slice markers. The module provides `menu_order` and its pages in `ModuleParameters`: only the presentation indices are reordered. JSON and MIDI Learn parameters keep their historical indices. CCs use `parameter_position` to find the visible position. The curve is cached on this screen. Moving the terminals redraws the markers without access to the files. The Granulizer keeps its current pages.
 
-`samplePreview` et `sampleDeletion` annoncent deux commandes supplémentaires.
-**SPREVIEW hash** renvoie 1028 octets : le nombre de frames en uint32 LE,
-puis 256 couples min/max int16 LE. Une seule ouverture du fichier et un
-tampon temporaire de 4 Kio suffisent, sans charger un autre sample en PSRAM.
-L’éditeur met cette courbe en cache et sérialise les requêtes lors d’une
-sélection rapide. L’aperçu ne modifie pas la bibliothèque locale.
+The catalog announces `sampleLibrary`, `audioRecording` and `maxRecordingSeconds: 5`. **SLIST offset** returns a JSON object containing at most 32 `items` (`id`, `name`, `bytes`) and `next` (next offset or null). SGET retrieves the PCM and SNAME renames an existing sample. New commands received during a socket return `ERR recording-busy`. The partitions do not change: `app-flash` is sufficient for this update.
 
-**SDELETE hash** passe par le même coordinateur que le Delete matériel.
-Il vérifie les références du patch chargé, y compris non sauvegardées, puis
-de tous les patches sauvegardés. Un échec de lecture ou d’analyse d’un patch
-bloque la suppression. Les transactions et prises en cours la bloquent aussi.
-L’audio est suspendu pendant l’effacement ; une audition de bibliothèque
-est détachée avant de libérer son buffer. Le PCM, son nom et le secours
-`.old` sont retirés ensemble. Les autres samples ne sont pas touchés.
-La confirmation matérielle mémorise la révision de la sélection et refuse
-d’effacer un autre sample si celle-ci a changé entre les deux appuis.
+`samplePreview` and `sampleDeletion` announce two additional orders. **SPREVIEW hash** returns 1028 bytes: the number of frames in uint32 LE, then 256 min/max pairs int16 LE. A single opening of the file and a temporary buffer of 4 KiB are enough, without loading another sample into PSRAM. The editor caches this curve and serializes the queries during a quick selection. The preview does not modify the local library.
 
-Le test portable `tests/recording_test.cpp` vérifie la durée exacte, le
-canal gauche, la borne du dernier bloc, l’arrêt anticipé et les états de
-sauvegarde. Il ne simule pas le codec ni les interruptions I2S. La compilation
-Windows du composant demande au ramasse-miettes de GCC de travailler plus
-souvent pour réduire sa mémoire de pointe, sans changer l’optimisation du
-code produit ; sur un PC chargé, construire avec un seul job (`ninja -j1`).
+**SDELETE hash** goes through the same coordinator as the hardware Delete. It checks the references of the loaded patch, including unsaved ones, then all saved patches. A failure to read or analyze a patch blocks deletion. Transactions and holds in progress also block it. Audio is paused during erasing. A library audition is detached before freeing its buffer. The PCM, its name and the `.old` fallback are removed together. Other samples are not affected. The hardware confirmation memorizes the revision of the selection and refuses to erase another sample if it has changed between the two presses.
+
+The `tests/recording_test.cpp` handheld test checks exact duration, left channel, last block terminal, early shutdown and save states. It does not simulate the codec or I2S interrupts. Windows compilation of the component asks GCC's garbage collector to work more often to reduce its peak memory, without changing the optimization of the produced code. On a loaded PC, build with a single job (`ninja -j1`).
 
 
-## Télémétrie de ressources (1.5.0)
+<a name="télémétrie-de-ressources-150"></a>
 
-`resourceTelemetry: true` annonce la commande USB **RESOURCES**. Sa réponse
-JSON version 1 contient `psramTotal`, `psramFree`, `psramLargest`,
-`internalFree`, `internalLargest` (octets), les buffers déjà alloués dans
-`allocatedEffects` (Delay/Chorus/Rotary/Reverb), et `timestampMs`.
-`cpuAverage` et `cpuPeak` sont des pourcentages du budget de rendu du cœur
-audio, sur la dernière seconde ; `overBudgetBlocks` compte les blocs dont
-le traitement a dépassé 32/44100 seconde. Il ne s'agit pas d'un compteur de
-pertes I2S. `cpuValid` est faux au démarrage et pour une fenêtre contenant
-une pause, un enregistrement ou une mise à jour. Les mesures heap et les
-allocations JSON restent sur le cœur de contrôle. Le cœur audio publie
-seulement des compteurs atomiques ; aucune lecture de heap n'y est ajoutée.
+## Resource Telemetry (1.5.0)
 
-La reverb 1.5.0 évite les additions de rampes à paramètres constants et
-partage le calcul du prédélai entre L/R avec un bouclage borné. Une comparaison
-PC temporaire à la version 1.4.0 a vérifié 320 000 frames stéréo identiques
-bit à bit, avec balayage des paramètres. Le benchmark PC alterné (médiane de
-cinq essais de 80 000 blocs) a donné environ 195 ms avant et 154 ms après.
-Ces temps ne mesurent pas la charge ni le gain sur l'ESP32-S3/PSRAM ; l'écoute
-et les nouvelles mesures CPU sur carte restent nécessaires.
+`resourceTelemetry: true` announces the USB command **RESOURCES**. Its JSON version 1 response contains `psramTotal`, `psramFree`, `psramLargest`, `internalFree`, `internalLargest` (bytes), the buffers already allocated in `allocatedEffects` (Delay/Chorus/Rotary/Reverb), and `timestampMs`. `cpuAverage` and `cpuPeak` are percentages of the audio core's rendering budget, over the last second; `overBudgetBlocks` counts the blocks whose processing exceeded 32/44100 seconds. This is not an I2S loss counter. `cpuValid` is false at startup and for a window containing pause, save, or update. Heap metrics and JSON allocations remain on the control core. The audio core only publishes atomic counters. No heap reading is added to it.
 
-## Decimator, Bitcrusher, Compressor et TB-303 (1.6.0)
+Reverb 1.5.0 avoids the addition of ramps with constant parameters and shares the calculation of the predelay between L/R with a bounded loop. A temporary PC comparison to version 1.4.0 verified 320,000 bit-for-bit identical stereo frames, with parameter scanning. The alternating PC benchmark (median of five trials of 80,000 blocks) gave approximately 195 ms before and 154 ms after. These times do not measure load or gain on the ESP32-S3/PSRAM. Listening and new on-board CPU measurements remain necessary.
 
-Quatre modules sont ajoutés en fin de catalogue, sans déplacer les slots
-historiques : Decimator (42), Bitcrusher (43), Compressor (44), TB-303 (45).
-Le catalogue annonce `simpleEffects: true` et `tb303: true`. Les cinq nouvelles
-entrées de modulation occupent les ports 59–63 : Rate, Bits, Threshold,
-Cutoff et Reso. Les masques restent sur 64 bits, avec contrôle du bit 63.
-Tous les paramètres acceptent MIDI Learn. Les patches sont en version 3.
+<a name="decimator-bitcrusher-compressor-et-tb-303-160"></a>
 
-- **Decimator** : entrée/sortie mono, Rate de 100 à 44 100 Hz et Mix. Maintien
-  fractionnaire à la fréquence choisie, sans anti-repliement intentionnel.
-  Rate=44 100 conserve le signal ; Mix=0 donne le signal sec. L'état est
-  indépendant par voix et conserve la cadence entre les blocs.
-- **Bitcrusher** : mono, Bits de 2 à 16 et Mix. Quantification signée à
-  exactement 2^Bits niveaux pour Bits<16 ; Bits=16 est un bypass explicite.
-  Le plein niveau positif est inférieur d'un pas au plein niveau négatif.
-- **Compressor** : effet stéréo commun aux voix, gain lié L/R, Threshold
-  (-60 à 0 dB), Ratio (1:1 à 20:1), Attack (1–100 ms), Release (10–1000 ms),
-  Makeup (0–24 dB), Mix. Un détecteur de crête calcule la cible sur le bloc
-  de 32 frames ; le gain est lissé par échantillon. Il n'y a aucun buffer
-  de lookahead ni de latence de bloc supplémentaire, pas de logarithme ou
-  de puissance par échantillon. Ce n'est pas un limiteur brickwall : les
-  transitoires passent selon Attack. Le limiteur de sortie existant reste actif.
-- **TB-303** : mono, Cutoff (200–20 000 Hz), Reso (0–95 %), Drive (0–24 dB),
-  Mix. Noyau adapté du mode TB_303 d'Open303 TeeBee, en float à 176,4 kHz,
-  avec quatre étages couplés et retour passe-haut de 150 Hz. L'entrée est
-  interpolée quatre fois et un passe-bas Butterworth d'ordre 4 à 18 kHz
-  précède la décimation. Les coefficients sont lissés sur le bloc ; ils ne
-  sont recalculés que lorsque cutoff/résonance changent. Drive ajoute une
-  saturation d'entrée indépendante du noyau d'origine. La résonance est
-  bornée sous l'auto-oscillation ; des gardes d'état/sortie évitent les valeurs
-  non finies et emballements. Ce port n'est pas une émulation exacte de toute
-  la voix JC303 : oscillateur, accent, slide et réseau de sortie sont exclus.
+## Decimator, Bitcrusher, Compressor and TB-303 (1.6.0)
 
-Pour une chaîne : Osc → TB-303 → Decimator → Bitcrusher → ADSR → Stereo →
-Compressor → Sortie. Les trois inserts mono peuvent aussi suivre une partie
-commune via Mono ; revenir ensuite en stéréo via Pan ou Stereo. Une
-modulation Env par voix est refusée après un effet commun ; utiliser un LFO
-ou un utilitaire global dans cette partie.
+Four modules are added at the end of the catalog, without moving the historical slots: Decimator (42), Bitcrusher (43), Compressor (44), TB-303 (45). The catalog announces `simpleEffects: true` and `tb303: true`. The five new modulation inputs occupy ports 59–63: Rate, Bits, Threshold, Cutoff and Reso. Masks remain 64-bit, with control of bit 63. All parameters support MIDI Learn. The patches are in version 3.
 
-Les nouveaux états sont statiques en SRAM interne (60 octets par état TB-303,
-soit 540 octets pour huit voix et l'état commun), sans buffer PSRAM ni
-allocation dans le rendu. Ils sont disponibles sur les deux cartes ; passer
-à 16 Mio de PSRAM ne réduit pas leur coût CPU. La charge réelle, en particulier
-TB-303 x4 à huit voix et sous modulation, reste à mesurer sur le Modulox.
-L'éditeur affiche les coûts CPU nouveaux comme non calibrés. La référence
-utilisateur 16 Mio/1.5.0 des anciens modules est conservée comme extrapolation
-explicitement provisoire en 1.6.0, avec les marges existantes.
+- **Decimator**: mono input/output, Rate from 100 to 44,100 Hz and Mix. Fractional hold at the chosen frequency, without intentional anti-aliasing. Rate=44,100 keeps the signal. Mix=0 gives the dry signal. The state is voice independent and maintains cadence between blocks.
+- **Bitcrusher**: mono, Bits 2 to 16 and Mix. Quantization signed at exactly 2^Bits levels for Bits<16. Bits=16 is an explicit bypass. The full positive level is one step lower than the full negative level.
+- **Compressor**: Stereo effect common to vocals, L/R linked gain, Threshold (-60 to 0 dB), Ratio (1:1 to 20:1), Attack (1–100 ms), Release (10–1000 ms), Makeup (0–24 dB), Mix. A peak detector calculates the target over the block of 32 frames. The gain is smoothed per sample. There is no lookahead buffer or additional block latency, no logarithm or power per sample. This is not a brickwall limiter: transients pass according to Attack. The existing output limiter remains active.
+- **TB-303**: Mono, Cutoff (200–20,000 Hz), Reso (0–95%), Drive (0–24 dB), Mix. Core adapted from Open303 TeeBee mode TB_303, in float at 176.4 kHz, with four coupled stages and high pass feedback of 150 Hz. The input is interpolated four times and a low pass Butterworth of order 4 at 18 kHz precedes decimation. The coefficients are smoothed on the block. They are only recalculated when cutoff/resonance changes. Drive adds input saturation independent of the original core. The resonance is bounded under the self-oscillation. State/output guards avoid non-finite values and runaways. This port is not an exact emulation of the full JC303 voice: oscillator, accent, slide and network output are excluded.
 
-Les fichiers MIT de référence et leur attribution sont dans
-`third_party/open303`. Révision amont :
-`305ad279cf864e7954c6db47612645befb36956c`. Les fichiers dfl AGPL ne sont pas
-utilisés. `tests/run-insert-effects-test.cmd` compare le noyau float aux
-fichiers amont double inchangés avec une cale mathématique de test, vérifie
-la réponse du filtre, ses extrêmes, les effets, la liaison stéréo et les
-chemins par voix/communs. Cette validation sur PC ne remplace pas l'écoute
-ni la mesure du budget temps réel de la carte.
+For a channel: Osc → TB-303 → Decimator → Bitcrusher → ADSR → Stereo → Compressor → Output. The three mono inserts can also follow a common part via Mono. Then return to stereo via Pan or Stereo. An Env modulation per voice is refused after a common effect. Use an LFO or global utility in this part.
 
-Depuis 1.6.0, le catalogue USB est sérialisé un type à la fois et utilise
-un buffer de réponse borné à 24 Kio ; la limite est également relevée dans
-l’éditeur. Cette sérialisation réduit le pic de heap interne pendant CATALOG.
+The new states are static in internal SRAM (60 bytes per TB-303 state, or 540 bytes for eight voices and the common state), without PSRAM buffer or allocation in rendering. They are available on both cards. Going to 16 MiB of PSRAM does not reduce their CPU cost. The actual load, in particular TB-303 x4 with eight voices and under modulation, remains to be measured on the Modulox. The editor displays the new CPU costs as unscaled. The 16 MiB/1.5.0 user reference of the old modules is retained as an explicitly provisional extrapolation in 1.6.0, with the existing margins.
+
+Reference MIT files and their attribution are in `third_party/open303`. Upstream revision: `305ad279cf864e7954c6db47612645befb36956c`. AGPL dfl files are not used. `tests/run-insert-effects-test.cmd` compares the float core to unchanged double upstream files with a math shim, checks filter response, extremes, effects, stereo link and per-voice/common paths. This validation on PC does not replace listening to or measuring the real time budget of the card.
+
+Since 1.6.0, the USB catalog is serialized one type at a time and uses a response buffer limited to 24 KiB. The limit is also noted in the editor. This serialization reduces the internal heap peak during CATALOG.
 
 ## INPUT (1.7.0-dev, local)
 
-Le slot 46 ajoute la source mono partagée INPUT. Les slots historiques et
-les 64 ports CV sont conservés ; Level (0–100 %) accepte MIDI Learn et se
-lisse sur un bloc. Le catalogue annonce `audioInput: true` et `sharedSource`
-pour distinguer une source commune des effets stéréo communs.
+Slot 46 adds the shared mono INPUT source. The historical slots and the 64 CV ports are preserved. Level (0–100%) accepts MIDI Learn and smooths out on a block. The catalog announces `audioInput: true` and `sharedSource` to distinguish a common source from common stereo effects.
 
-Le compilateur marque INPUT et ses descendants comme communs : la capture
-reste audible sans MIDI et n’est jamais multipliée par la polyphonie. Les
-branches de synthèse se somment à la frontière existante ; les effets mono
-et stéréo réutilisent leurs états communs. Les ADSR audio et modulations par
-voix en aval sont refusés. Le niveau du micro est en unités PCM dans cette
-partie du graphe ; le limiteur final et le volume casque restent communs.
+The compiler marks INPUT and its descendants as common: the capture remains audible without MIDI and is never multiplied by polyphony. The synthesis branches sum to the existing boundary. Mono and stereo effects reuse their common states. Downstream audio ADSR and voice modulations are refused. The microphone level is in PCM units in this part of the graph. The final limiter and headphone volume remain common.
 
-`AudioInputStream` est l’unique propriétaire de RX sur le cœur audio. Il
-sépare les modes arrêté, live et enregistrement, avec désactivation avant
-changement de propriétaire. En live, lecture I2S à timeout nul, drainage
-borné à quatre blocs et conservation du plus récent. Une lecture vide,
-incomplète ou erronée ne rejoue aucune donnée précédente. Les deux buffers
-stéréo de 32 frames occupent 256 octets sur la pile audio, sans allocation
-ni copie PSRAM. La taille des DMA et les horloges existantes sont conservées.
+`AudioInputStream` is the sole owner of RX on audio core. It separates stopped, live and recording modes, with deactivation before changing ownership. Live, I2S reading with zero timeout, drainage limited to four blocks and conservation of the most recent. An empty, incomplete or erroneous read does not replay any previous data. The two 32-frame stereo buffers occupy 256 bytes on the audio stack, without allocation or PSRAM copying. DMA sizes and existing clocks are preserved.
 
-Le bloc fait 0,726 ms ; ce n’est pas une mesure de latence aller-retour. Les
-DMA TX/RX, la conversion du codec et les effets s’ajoutent. La latence réelle,
-les underruns en charge, l’écoute du micro et la reprise après enregistrement
-restent à valider sur les deux cartes. Aucun firmware n’est flashé ni publié
-par ces tests locaux.
+The block is 0.726 ms. It is not a measure of round trip latency. TX/RX DMA, codec conversion and effects are added. Actual latency, underruns under load, microphone monitoring and recovery after recording remain to be validated on both cards. No firmware is flashed or released by these local tests.
 
-## Haut-parleur : Settings → Speaker (1.7.0-dev.1, local)
+<a name="haut-parleur--settings--speaker-170-dev1-local"></a>
 
-Dans Settings, passer **Save patch** avec la flèche droite pour atteindre
-**Speaker**, puis appuyer au centre. Les flèches choisissent **Output** ou
-**Level** ; l’encodeur règle la sortie (Off, Left, Right, Stereo) ou le niveau
-(-60 à 0 dB, initial -30 dB). Au centre : retour à Settings ; sur erreur I2C,
-le bouton central demande explicitement Off et permet de réessayer l’arrêt.
-Le menu physique et son miroir USB utilisent la même page.
+## Speaker: Settings → Speaker (1.7.0-dev.1, local)
 
-Ces réglages sont globaux au matériel, conservés pendant les changements de
-patch mais jamais sauvés dans un patch, ni affectables par MIDI Learn. Le
-haut-parleur redémarre toujours sur Off. Les douze paramètres Settings et
-l’indice historique de Save patch restent inchangés.
+In Settings, scroll **Save patch** with the right arrow to reach **Speaker**, then press the center. The arrows choose **Output** or **Level**. The encoder adjusts the output (Off, Left, Right, Stereo) or level (-60 to 0 dB, initial -30 dB). Center: return to Settings. On I2C error, the central button explicitly asks Off and allows you to retry the shutdown. The physical menu and its USB mirror use the same page.
 
-La tâche `codec_speaker` sur le cœur de contrôle reçoit une requête atomique
-cohérente et effectue les écritures I2C avec un délai de 20 ms par tentative,
-sans boucle de réessai infinie ni ESP_ERROR_CHECK à chaud. Le moteur audio,
-les horloges I2S et la PLL ne sont pas redémarrés. Le DCLK existant, SYSCLK/16
-(705,6 kHz à 44,1 kHz), convient déjà à la plage recommandée de 700–800 kHz.
+These settings are hardware global, retained during patch changes but never saved in a patch, nor assignable by MIDI Learn. The speaker always restarts Off. The twelve Settings parameters and the Save patch history index remain unchanged.
 
-La séquence coupe d’abord les volumes, les drivers Class D et leurs PGAs,
-préserve les bits réservés de R49 (0x037), active les protections thermiques
-et laisse ACGAIN/DCGAIN à 1x avec les bits réservés de R51 (0x080). Elle
-alimente uniquement les PGAs voulus, active les drivers avec l’horloge déjà
-stable, puis part de -73 dB et monte de 1 dB tous les 10 ms vers la consigne.
-Le plafond du réglage est 0 dB. Les volumes HP et casque sont indépendants ;
-les registres de volume casque, le routage DAC et l’entrée micro ne changent
-pas pendant ces transitions. Left et Right diffusent leurs canaux respectifs.
+Task `codec_speaker` on the control core receives a coherent atomic request and performs I2C writes with a delay of 20 ms per attempt, without an infinite retry loop or hot ESP_ERROR_CHECK. The audio engine, I2S clocks and PLL are not restarted. The existing DCLK, SYSCLK/16 (705.6 kHz to 44.1 kHz), already fits the recommended range of 700–800 kHz.
 
-En cas d’erreur, arrêt de l’ampli tenté avec un nombre borné d’écritures,
-puis erreur verrouillée : aucun réessai d’allumage tant qu’une nouvelle
-commande Off n’a pas été appliquée. Une erreur de bus ne permet pas de
-confirmer l’état physique des sorties, ce que l’écran indique. Le diagnostic
-USB DIAG conserve `speaker_write` en cas d’erreur de registre ; son champ
-`reset` distingue notamment un brownout d’un watchdog. L’échec de création
-de la tâche optionnelle laisse le HP Off sans empêcher le synthé de démarrer.
+The sequence first cuts the volumes, the Class D drivers and their PGAs, preserves the reserved bits of R49 (0x037), activates the thermal protections and leaves ACGAIN/DCGAIN at 1x with the reserved bits of R51 (0x080). It powers only the desired PGAs, activates the playerrs with the clock already stable, then starts from -73 dB and increases by 1 dB every 10 ms towards the setpoint. The setting ceiling is 0 dB. The speaker and headphone volumes are independent. Headphone volume registers, DAC routing, and mic input do not change during these transitions. Left and Right broadcast their respective channels.
 
-L’ancienne bibliothèque Arduino locale contient des boucles `while(!ret)`
-non bornées lors des écritures de bits ; un NACK à chaud peut donc bloquer.
-Son `disableSpeakers()` appelle aussi les fonctions d’arrêt du casque. Ces
-constats ne prouvent pas la cause exacte des anciens resets : alimentation,
-charge et connexions du HP restent à contrôler.
+In the event of an error, shutdown of the amplifier attempted with a limited number of writes, then error locked: no retry of switching on until a new Off command has been applied. A bus error does not confirm the physical state of the outputs, which the screen indicates. USB DIAG diagnostic retains `speaker_write` in case of registry error. Its `reset` field distinguishes in particular a brownout from a watchdog. Failure to create the optional task leaves the HP Off without preventing the synth from starting.
 
-Référence : [fiche constructeur WM8960 rev 4.4](https://cdn-learn.adafruit.com/assets/assets/000/096/503/original/WM8960_v4.4.pdf?1603825540=),
-pages 41–45 et 49, registres R26/R40/R41/R49/R51. Les sorties sont BTL : le
-HP se branche entre les bornes + et - de son canal, jamais entre une borne
-HP et GND, et les retours des deux canaux ne se réunissent pas. Le câblage,
-l’impédance et SPKVDD du montage actuel ne sont pas connus. Le 25 novembre
-2026, l’utilisateur a confirmé le fonctionnement du HP sur son montage, avec
-des erreurs I2C intermittentes récupérables en répétant la commande. Ce retour
-ne constitue pas une qualification électrique ni un essai exhaustif des deux
-modèles. Les tests automatiques ne font pas de flash ; commencer à faible
-niveau après vérification du montage. Une chute d’alimentation ne se corrige
-pas par une séquence de registres.
+Old local Arduino library contains unbounded `while(!ret)` loops during bit writes. A hot NACK can therefore block. Its `disableSpeakers()` also calls the headset shutdown functions. These findings do not prove the exact cause of the old resets: power supply, charging and HP connections remain to be checked.
 
-## Phaser et Flanger (1.8.0-dev, local)
+Reference: [manufacturer sheet WM8960 rev 4.4](https://cdn-learn.adafruit.com/assets/assets/000/096/503/original/WM8960_v4.4.pdf?1603825540=), pages 41–45 and 49, registers R26/R40/R41/R49/R51. The outputs are BTL: the HP is connected between the + and - terminals of its channel, never between an HP and GND terminal, and the returns of the two channels do not meet. The wiring, impedance and SPKVDD of the current assembly are not known. On November 25, 2026, the user confirmed the HP was working on his mount, with intermittent I2C errors recoverable by repeating the command. This feedback does not constitute an electrical qualification nor an exhaustive test of the two models. Automatic tests do not flash. Start at low level after checking the assembly. A power drop is not corrected by a sequence of registers.
 
-Slots ajoutés 47 et 48, sans déplacement des slots existants. Les deux effets
-sont stéréo et partagés, traités une seule fois après la somme des voix, y
-compris en continu avec INPUT sans note MIDI. Limite : une instance de chaque.
-Le catalogue annonce `modulationEffects: true`. Réglages et plages : voir le
-README de l'éditeur ; MIDI Learn est disponible, aucun nouveau port CV.
+<a name="phaser-et-flanger-180-dev-local"></a>
 
-Phaser utilise six passe-tout du premier ordre par canal, fréquence balayée
-logarithmiquement, coefficient interpolé sur chaque bloc, feedback bipolaire
-borné. Flanger utilise deux lignes de 1 024 échantillons PCM16 avec interpolation
-fractionnaire, retard balayé et réinjection bipolaire. Les deux LFO sont déphasés
-L/R. La préparation alloue 4 096 octets pour Flanger ; aucune allocation ni
-fonction transcendante par échantillon. Phaser utilise seulement des états
-fixes. Les historiques sont invalidés au changement de patch. Le mélange et le
-feedback sont lissés sur un bloc. Pas de lookahead ni de bloc audio ajouté.
+## Phaser and Flanger (1.8.0-dev, local)
 
-La télémétrie `allocatedEffects` inclut Flanger ; l'éditeur tient compte de sa
-mémoire retenue. Aucune mesure CPU ESP32 n'est prétendue pour ces effets.
+Added slots 47 and 48, without moving existing slots. Both effects are stereo and shared, processed only once after the sum of the voices, including continuously with INPUT without MIDI note. Limit: one instance of each. The catalog announces `modulationEffects: true`. Settings and ranges: see the publisher's README. MIDI Learn is available, no new CV ports.
 
-Test hôte : `tests/run-modulation-effects-test.cmd` (bypass, séparation L/R,
-signal traité, extrêmes des réglages, réinjection ±90 %, extinction, graphe
-INPUT réel et remise à zéro). Test éditeur : `node --test
-editor/tests/modulation-effects.test.mjs`. L'écoute matérielle reste à valider.
+Phaser uses six first-order all-passes per channel, logarithmically swept frequency, interpolated coefficient on each block, bounded bipolar feedback. Flanger uses two lines of 1024 PCM16 samples with fractional interpolation, swept delay, and bipolar feedback. The two LFOs are phase shifted L/R. The preparation allocates 4096 bytes for Flanger. No allocation or transcendent function per sample. Phaser only uses fixed states. The histories are invalidated when changing the patch. Blending and feedback are smoothed across a block. No lookahead or audio block added.
+
+Telemetry `allocatedEffects` includes Flanger. The editor takes into account his retained memory. No ESP32 CPU metrics are claimed for these effects.
+
+Host test: `tests/run-modulation-effects-test.cmd` (bypass, L/R separation, processed signal, extremes of settings, feedback ±90%, extinction, real INPUT graph and reset). Editor test: `node --test editor/tests/modulation-effects.test.mjs`. Hardware monitoring remains to be validated.

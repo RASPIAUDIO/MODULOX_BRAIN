@@ -1,24 +1,26 @@
-# Deux modèles Modulox
+# Two Modulox models
 
-Le code du moteur reste commun. Les profils de `boards/profiles.json` définissent les identités et les capacités ; les fichiers `.defaults` règlent le bus mémoire. Aucun eFuse n'est modifié.
+The engine code remains common. `boards/profiles.json` defines board identities and capabilities; `.defaults` files set the memory bus. No eFuse is modified.
 
-| Profil | Flash | PSRAM | Flash / PSRAM | Partition samples |
+| Profile | Flash | PSRAM | Flash/PSRAM | Partition samples |
 |---|---:|---:|---|---:|
-| `s3-16m8m` (ancien, défaut) | 16 Mio | 8 Mio | Quad / Octal 3,3 V | 10 Mio |
-| `s3-32m16m` | 32 Mio | 16 Mio | Octal / Octal 1,8 V | 26 Mio |
+| `s3-16m8m` (old, default) | 16 MiB | 8 MiB | Quad/Octal 3.3V | 10 MiB |
+| `s3-32m16m` | 32 MiB | 16 MiB | Octal / Octal 1.8V | 26 MiB |
 
-La PSRAM est à 40 MHz et la flash à 80 MHz. Le CPU reste à 240 MHz. Les limites par sample (1 Mio), le moteur audio et les 64 emplacements de patches restent communs pour cette première étape. La mémoire supplémentaire permettra des fonctions adaptées plus tard ; elle n'augmente pas à elle seule la puissance de calcul.
+PSRAM is 40 MHz and flash is 80 MHz. The CPU remains at 240 MHz. The limits per sample (1 MiB), the audio engine and the 64 patch locations remain common for this first stage. The additional memory will allow adapted functions later. It does not alone increase computing power.
 
-## Compiler depuis la racine du dépôt
+<a name="compiler-depuis-la-racine-du-dépôt"></a>
+
+## Compile from repository root
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File firmware/idf.ps1 build
 powershell -NoProfile -ExecutionPolicy Bypass -File firmware/idf.ps1 -Model s3-32m16m build
 ```
 
-L'ancien utilise `firmware/build` et `firmware/sdkconfig`. Le nouveau utilise `firmware/build-s3-32m16m` et `firmware/sdkconfig.s3-32m16m`. Ne pas réutiliser la configuration d'un modèle pour l'autre. Une vérification CMake refuse les principales incohérences. Sur une installation neuve, chaque configuration est produite à partir des valeurs communes et du profil.
+The former uses `firmware/build` and `firmware/sdkconfig`. The new one uses `firmware/build-s3-32m16m` and `firmware/sdkconfig.s3-32m16m`. Do not reuse the configuration of one model for another. A CMake check rejects major inconsistencies. On a new installation, each configuration is produced from the common values and the profile.
 
-Avec le Python de l'environnement ESP-IDF :
+With the Python of the ESP-IDF environment:
 
 ```powershell
 python firmware/tools/sync_boards.py
@@ -27,32 +29,38 @@ python firmware/tools/release.py --model s3-32m16m
 python firmware/tools/build_factory.py --model s3-32m16m
 ```
 
-Les mises à jour 16/8 conservent leurs adresses publiques historiques. Les images 32/16 sont dans des sous-dossiers `s3-32m16m`, à la fois sous `firmware/releases/<version>` et dans `editor/dist/firmware` / `editor/dist/factory`.
+16/8 updates retain their historical public addresses. Images 32/16 are in subfolders `s3-32m16m`, both under `firmware/releases/<version>` and in `editor/dist/firmware` / `editor/dist/factory`.
 
-## Compatibilité et sélection
+<a name="compatibilité-et-sélection"></a>
 
-En fonctionnement normal, `FWINFO` et le catalogue exposent le modèle, les capacités détectées et la disposition des partitions. L'éditeur utilise le modèle connecté pour choisir sa mise à jour. Les projets ESP-IDF ont des noms distincts : `modulox_sine` et `modulox_sine_32m16m`. Le firmware refuse lui-même une application dont le nom de projet ne correspond pas, en complément des validations de l'éditeur.
+## Compatibility and selection
 
-En installation usine, l'éditeur lit d'abord les informations ROM : taille JEDEC de la flash, capacité et variante de PSRAM embarquée, type de bus flash. Il télécharge ensuite uniquement l'image de ce modèle. Un modèle inconnu ou une image absente provoque un refus, jamais un repli vers l'autre image. Les protections existantes (contrôle sécurité, SHA-256, consentement EFFACER, vérification MD5 complète) restent actives. L'identification seule n'écrit rien.
+In normal operation, `FWINFO` and the catalog expose the model, detected capacities, and partition layout. The configurator uses the connected model to choose its update. ESP-IDF projects have distinct names: `modulox_sine` and `modulox_sine_32m16m`. The firmware itself refuses an application whose project name does not match, in addition to the configurator’s checks.
 
-La carte 32/16 branchée le 23 novembre 2026 contenait initialement une disposition Arduino (`app0`, `app1`, `ffat`) différente. Une carte encore dans cette disposition nécessite une **installation usine complète avec effacement des données de la carte**. Une mise à jour A/B ou une récupération sans effacement ne constitue pas une migration de cette ancienne disposition.
+In factory installation, the editor first reads the ROM information: JEDEC size of the flash, capacity and variant of onboard PSRAM, type of flash bus. It then downloads only the image for that model. An unknown model or an absent image stops the installation without falling back to another model’s image. Existing protections (security check, SHA-256, DELETE consent, full MD5 verification) remain active. Identification alone writes nothing.
 
-Les deux dispositions gardent deux slots OTA de 1,5 Mio et une application de secours de 1 Mio. Sur le 32/16, les slots sont à `0x1c00000` et `0x1d80000`. SPIFFS utilise des pages de 512 octets pour adresser les 26 Mio de samples sans déborder son index de pages de 16 bits. Les partitions SPIFFS sont donc reconstruites, pas agrandies par simple remplissage.
+The 32/16 board plugged in on November 23, 2026 initially contained a different Arduino layout (`app0`, `app1`, `ffat`). A card still in this layout requires a complete **factory installation that erases the board’s data**. An A/B update or clean recovery does not constitute a migration from this legacy layout.
 
-## Images usine
+Both layouts keep two OTA slots of 1.5 MiB and a backup application of 1 MiB. On 32/16, the slots are at `0x1c00000` and `0x1d80000`. SPIFFS uses 512 byte pages to address the 26 MiB of samples without overflowing its 16-bit page index. The SPIFFS partitions are therefore reconstructed, not enlarged by simple filling.
 
-L'image 16/8 déjà extraite et vérifiée sur matériel est conservée. `build_factory.py` produit une nouvelle image propre à partir de la compilation du modèle et des 40 presets, avec leurs quatre ondes et trois samples. Il ne copie pas les calibrations ou les données personnelles d'une autre carte. L'image démarre sur OTA A à confirmer par les autotests, avec le même firmware dans le secours et le slot B.
+<a name="images-usine"></a>
 
-Le champ `hardwareValidated: false` signale une image reconstruite dont le premier démarrage doit encore être testé sur la carte correspondante. Une compilation réussie et les tests de fichiers ne remplacent pas cet essai matériel. Ne pas utiliser une image 32/16 en production série avant cette validation.
+## Factory Images
 
-Sources : [configuration flash/PSRAM ESP-IDF 5.4.1](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-guides/flash_psram_config.html), [détection des capacités dans esptool](https://github.com/espressif/esptool/blob/master/esptool/targets/esp32s3.py).
+The 16/8 image already extracted and verified on hardware is retained. `build_factory.py` produces a new clean image from the compilation of the model and the 40 presets, with their four waves and three samples. It does not copy calibrations or personal data from another card. The image starts on OTA A to be confirmed by the self-tests, with the same firmware in backup and slot B.
 
-## Passage du port de démarrage à MIDI + CDC (1.3.2)
+The `hardwareValidated: false` field indicates a reconstructed image whose first boot has yet to be tested on the corresponding card. Successful compilation and file testing does not replace this hardware test. Do not use a 32/16 image in volume production before this validation.
 
-Sur le 32/16 de test, Windows conservait le périphérique Serial/JTAG de la ROM (`303a:1001`) après le passage au contrôleur OTG. Le démarrage et TinyUSB étaient pourtant initialisés et confirmés. Les états enregistrés montraient qu'aucune requête du PC n'arrivait au périphérique TinyUSB. Une pause après la seule désactivation des pads Serial/JTAG ne résolvait pas ce cas.
+Sources: [flash/PSRAM configuration ESP-IDF 5.4.1](https://docs.espressif.com/projects/esp-idf/en/v5.4.1/esp32s3/api-guides/flash_psram_config.html), [capacity detection in esptool](https://github.com/espressif/esptool/blob/master/esptool/targets/esp32s3.py).
 
-L'initialisation effectue maintenant une vraie déconnexion du contrôleur avec `tud_disconnect()`, attend 500 ms, puis appelle `tud_connect()` et annonce explicitement le périphérique Full Speed sur D+. Windows peut alors énumérer le nouveau périphérique `303a:4009` avec MIDI et CDC. Cette séquence s'exécute une seule fois au démarrage et ne change pas la boucle audio.
+<a name="passage-du-port-de-démarrage-à-midi--cdc-132"></a>
 
-Les profils Arduino mémorisés ont été comparés : les projets 16 et 32 Mio utilisent tous deux USB-OTG (TinyUSB) et CDC activé ; les différences principales portent bien sur les mémoires QIO/OPI et les capacités. La préparation Full Speed explicite reprend celle du HAL Arduino.
+## Switching boot port to MIDI + CDC (1.3.2)
 
-`MODULOX_USB_DIAGNOSTICS=ON` est une option de développement : elle enregistre trois états USB dans l'espace NVS `usb_diag`. Elle est désactivée dans les versions normales, et `release.py` refuse de publier une compilation de diagnostic.
+On the 32/16 test, Windows retained the ROM's Serial/JTAG device (`303a:1001`) after switching to the OTG controller. The firmware and TinyUSB had both initialized. The recorded states showed that no requests from the PC were coming to the TinyUSB device. A pause after only deactivating the Serial/JTAG pads did not resolve this case.
+
+Initialization now performs a real controller disconnect with `tud_disconnect()`, waits 500 ms, then calls `tud_connect()` and explicitly announces the Full Speed device as D+. Windows can then enumerate the new device `303a:4009` with MIDI and CDC. This sequence runs only once at startup and does not change the audio loop.
+
+The stored Arduino profiles were compared: the 16 and 32 MiB projects both use USB-OTG (TinyUSB) and CDC enabled. The main differences relate to QIO/OPI memories and capacities. The explicit Full Speed preparation follows that of the HAL Arduino.
+
+`MODULOX_USB_DIAGNOSTICS=ON` is a development option: it saves three USB states in the NVS space `usb_diag`. It is disabled in normal builds, and `release.py` refuses to publish a diagnostic build.
