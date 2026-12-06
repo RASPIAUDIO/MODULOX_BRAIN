@@ -1,72 +1,37 @@
 # Firmware 1.2.0
 
-## Affichage
+<a name="affichage"></a>
 
-Les titres ont un bandeau gris avec bord clair et ombre en bas. Les boutons
-des paramètres et la ligne sélectionnée des menus ont le même relief léger.
-La jauge de charge audio reste visible dans le bandeau.
+## Display
 
-Les textes moyens et grands utilisent les polices Noto lissées déjà présentes
-dans `libraries/groovuino` : Sans Bold 15/36 et Sans Mono 20. Un petit corps de
-secours évite de couper les légendes longues des boutons. Les glyphes ASCII
-sont préparés en flash par `tools/display_fonts.py`. Aucun chargement de fichier,
-allocation de police ou redimensionnement de glyphes ne se fait pendant le jeu.
-Les minuscules indicateurs gardent la police 5×7 existante.
+The titles have a gray banner with light border and shadow at the bottom. The settings buttons and the selected menu line have the same light relief. The audio load gauge remains visible in the banner.
 
-## Courbe du filtre
+Medium and large texts use the smoothed Noto fonts already present in `libraries/groovuino`: Sans Bold 15/36 and Sans Mono 20. A small relief font avoids cutting long button legends. ASCII glyphs are prepared in flash by `tools/display_fonts.py`. No file loading, font allocation, or glyph resizing occurs during gameplay. The tiny indicators keep the existing 5x7 font.
 
-La courbe suit cutoff, résonance et ordre sur une échelle logarithmique de
-20 Hz à 18 kHz : passe-bas, passe-haut, passe-bande ou bypass. Le mode et l'ordre
-restent indiqués en petit au-dessus des quatre boutons. La pente est indiquée
-en dB/octave pour passe-bas/passe-haut, en pôles pour passe-bande. La valeur du
-paramètre sélectionné reste affichée au-dessus de la courbe, sans popup.
+<a name="courbe-du-filtre"></a>
 
-Avec une voix active, l'aperçu utilise les coefficients réellement appliqués,
-donc le LFO ou l'enveloppe sur cutoff/résonance et le lissage sont inclus.
-En polyphonie, une seule courbe représente la dernière voix encore active.
-Un filtre partagé après les effets utilise les coefficients du filtre partagé.
-Sans voix active, l'écran affiche les réglages de base. `live` signale une
-capture active dans la légende.
+## Filter curve
+
+The curve follows cutoff, resonance and order on a logarithmic scale from 20 Hz to 18 kHz: low pass, high pass, band pass or bypass. The mode and order remain indicated in small letters above the four buttons. The slope is indicated in dB/octave for low pass/high pass, in poles for band pass. The value of the selected parameter remains displayed above the curve, without a popup.
+
+With an active voice, the preview uses the coefficients actually applied, so LFO or envelope on cutoff/resonance and smoothing are included. In polyphony, a single curve represents the last voice still active. A shared filter after effects uses the shared filter coefficients. Without active voice, the screen shows basic settings. `live` indicates an active capture in the legend.
 
 ## Performance
 
-- Aucune nouvelle vérification, modulation ou courbe n'est ajoutée dans la
-  boucle de rendu audio. La tâche d'affichage, sur le cœur 0 à priorité basse,
-  demande au plus une capture toutes les 100 ms, uniquement sur la page Filter.
-- Une commande dans la file existante copie une cinquantaine d'octets sur
-  le cœur audio. Aucun coefficient supplémentaire n'y est calculé. Une place
-  est ajoutée à la file pour conserver les 32 places MIDI/contrôle existantes.
-  L'envoi ne bloque jamais l'écran.
-- L'échange des captures utilise un protocole producteur/consommateur avec
-  lectures/écritures atomiques alignées, sans verrou ni allocation. L'assemblage
-  ESP32-S3 du producteur montre des copies mémoire et barrières, sans section
-  critique ni auxiliaire atomique.
-- La tâche d'affichage calcule 96 points, interpolés vers les 280 pixels du LCD.
-  La trigonométrie est précalculée une fois. Les courbes et légendes inchangées
-  ne sont pas retransmises au LCD.
-- À partir de 80 % de charge audio mesurée, l'animation revient aux réglages
-  de base et les captures sont suspendues. Elles reprennent sous ce seuil.
-  La jauge existante se met à jour chaque seconde.
+- No new checks, modulations or curves are added in the audio rendering loop. The display task, on low priority core 0, requests at most one capture every 100 ms, only on the Filter page.
+- A command in the existing queue copies around fifty bytes to the audio core. No additional coefficient is calculated there. A place is added to the queue to maintain the existing 32 MIDI/control places. Sending never blocks the screen.
+- Capture exchange uses a producer/consumer protocol with atomic aligned reads/writes, no locks or allocations. The producer's ESP32-S3 assembly shows memory and barrier copies, without critical section or atomic auxiliary.
+- The display task calculates 96 points, interpolated to the 280 pixels of the LCD. Trigonometry is precalculated once. Unchanged curves and legends are not retransmitted to the LCD.
+- From 80% measured audio load, animation returns to basic settings and captures are paused. They resume below this threshold. The existing gauge updates every second.
 
-Le tampon DMA de huit lignes est conservé, sans framebuffer de 134 Ko.
-La pile d'affichage passe de 4 à 6 Kio ; la table précalculée occupe environ
-1,5 Kio. Les glyphes et métriques occupent environ 71 Ko de flash, dans les
-emplacements firmware existants de 1,5 Mio. Le stockage des patches ne change pas.
+The eight-line DMA buffer is retained, without a 134 KB framebuffer. The display stack increases from 4 to 6 KB. The precomputed table occupies approximately 1.5 KiB. Glyphs and metrics take up approximately 71 KB of flash, in existing firmware slots of 1.5 MB. Patch storage does not change.
 
-## Validation et installation
+<a name="validation-et-installation"></a>
 
-`tests/run-display-test.cmd` vérifie les formes des courbes, les modulations
-LFO/enveloppe sur quatre voix et l'identité de chaque échantillon audio avec
-et sans capture. Il teste aussi 20 000 échanges concurrents, les limites du
-rendu des textes et le lissage alpha. Les images de test utilisent le même
-rasteriseur que le firmware ; `tools/render_display_preview.py` produit un PNG.
+## Validation and installation
 
-Un benchmark PC à huit voix compare les exécutables 1.1 et 1.2 en alternance :
-médianes d'environ 127 ms pour 25 000 blocs en 1.1 et avec capture en 1.2,
-avec un signal de contrôle identique. Cela ne remplace pas une mesure de temps
-réel sur l'ESP32-S3. Lisibilité sur le panneau physique et charge avec des
-patches extrêmes restent à vérifier sur le Modulox après installation.
+`tests/run-display-test.cmd` checks curve shapes, four-voice LFO/envelope modulations, and the identity of each audio sample with and without capture. It also tests 20,000 concurrent exchanges, text rendering limits and alpha smoothing. The test images use the same rasterizer as the firmware; `tools/render_display_preview.py` produces a PNG.
 
-Les partitions et le protocole de mise à jour A/B restent identiques.
-Cette distribution ne flashe pas automatiquement l'appareil. Utiliser le
-panneau Firmware ou le fichier `modulox-1.2.0.modulox-fw.json` pour le test.
+An eight-way PC benchmark compares the 1.1 and 1.2 executables alternately: medians of about 127 ms for 25,000 blocks in 1.1 and with capture in 1.2, with an identical control signal. This does not replace a real time measurement on the ESP32-S3. Readability on the physical panel and loading with extreme patches remain to be verified on the Modulox after installation.
+
+Partitions and A/B update protocol remain the same. This distribution does not automatically flash the device. Use the Firmware panel or the `modulox-1.2.0.modulox-fw.json` file for testing.
