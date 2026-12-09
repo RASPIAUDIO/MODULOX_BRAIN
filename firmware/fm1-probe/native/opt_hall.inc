@@ -6,6 +6,20 @@ static int hall_early_wanted(void)
     return (FELUCCA_OPT & 2) && song.g[G_RTYPE] == 2 && fx.rtype == 2 && hl.sz == song.g[G_RSIZE] + 1;
 }
 
+/* The eight saturations of the matrix. RISC-V without Zbb has no min/max, and this core pays for a
+ * branch whose usual outcome jumps: one unsigned test covers both bounds and leaves the in-range
+ * value on the fall-through path (v is in [lo, hi] exactly when v - lo <= hi - lo, unsigned). */
+static inline int32_t hall_clamp(int32_t v, int32_t lo, int32_t hi)
+{
+#if defined(FELUCCA_RV) && (FELUCCA_RV & 32)
+    if (__builtin_expect((uint32_t)v - (uint32_t)lo > (uint32_t)hi - (uint32_t)lo, 0))
+        v = v < lo ? lo : hi;
+    return v;
+#else
+    return clamp(v, lo, hi);
+#endif
+}
+
 #ifdef OPT_PIPE
 static void hall_post(void)
 {

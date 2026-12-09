@@ -12,6 +12,10 @@ static inline uint32_t saw_plain_run(uint32_t phase, uint32_t step, uint32_t lim
     return run < limit ? run : limit;
 }
 
+#if defined(FELUCCA_RV) && (FELUCCA_RV & 4)
+#include "opt_saw_rv.inc"
+#endif
+
 static __attribute((noinline, section(".iram1.saw_lp_opt"))) void render_saw_lp_opt(
     track_t *t, voice_t *v, int32_t *out, uint32_t n, const vmod_t *m)
 {
@@ -27,6 +31,10 @@ static __attribute((noinline, section(".iram1.saw_lp_opt"))) void render_saw_lp_
         return;
     }
 
+#if defined(FELUCCA_RV) && (FELUCCA_RV & 4)
+    render_saw_lp_rv(t, v, out, m, step0, step1);
+    return;
+#endif
     int32_t block[CTL];
     {
         const uint32_t divisor0 = step0 >> 15, divisor1 = step1 >> 15;

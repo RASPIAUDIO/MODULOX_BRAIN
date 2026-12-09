@@ -19,6 +19,22 @@ static inline int32_t svf_limit(int32_t value)
     int32_t limited;
     __asm__("max %0,%1,%2\n\tmin %0,%0,%3" : "=&a"(limited) : "a"(value), "a"(-150000), "a"(150000));
     return limited;
+#elif defined(FELUCCA_RV) && (FELUCCA_RV & 2)
+    /* No min/max without Zbb: the same bounds through masks, no branch. */
+    const int32_t over = value - 150000;
+    value -= over & ~(over >> 31);
+    const int32_t under = -150000 - value;
+    return value + (under & ~(under >> 31));
+#elif defined(FELUCCA_RV) && (FELUCCA_RV & 16)
+    /* One unsigned test covers both bounds, and they are rarely reached. */
+    if (__builtin_expect((uint32_t)value + 150000u > 300000u, 0))
+        value = value < 0 ? -150000 : 150000;
+    return value;
+#elif defined(FELUCCA_RV) && (FELUCCA_RV & 1)
+    /* The bounds are rarely reached: keep them out of the fall-through path. */
+    if (__builtin_expect(value > 150000, 0)) return 150000;
+    if (__builtin_expect(value < -150000, 0)) return -150000;
+    return value;
 #else
     return clamp(value, -150000, 150000);
 #endif

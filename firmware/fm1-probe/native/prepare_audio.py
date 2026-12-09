@@ -28,6 +28,10 @@ def split_hall_ends(fx):
     ends = ('static __attribute((noinline, section(".iram1.hall_ends"))) void hall_line_ends(void)\n{\n'
             "    int16_t *b = rev_comb;\n    uint32_t k, s, m, d;\n    const int32_t kd = HL_KD(song.g[G_RDAMP]);\n"
             "    hl.ph += HL_LFO;\n" + fx[body_start:end] + '}\n#include "opt_hall.inc"\n\n')
+    matrix_end = fx.index("    b = rev_comb;", end)
+    if fx[end:matrix_end].count("clamp(") != 8:
+        raise SystemExit("Unexpected Felucca HALL matrix")
+    fx = fx[:end] + fx[end:matrix_end].replace("clamp(", "hall_clamp(") + fx[matrix_end:]
     fx = fx[:start] + "    uint32_t t_x6 = profile_cycles();\n    hall_ends_here();\n" + fx[end:]
     anchor = "static __attribute__((noinline)) void rev_hall("
     return substitute(fx, anchor, ends + anchor)
