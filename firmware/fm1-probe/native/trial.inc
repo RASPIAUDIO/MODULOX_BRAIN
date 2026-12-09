@@ -20,6 +20,9 @@ static const struct phase {
     {"soft_pad_1_8", 8000, 8}, {"rest", 10000, 0},
     {"saw_setup", 12000, 0}, {"saw_lead_1_8", 24000, 8}, {"rest", 26000, 0},
     {"saw_lead_2_8", 38000, 8}, {"rest", 40000, 0},
+#ifdef FELUCCA_S31_FM6_BENCH
+    {"fm6_setup", 42000, 0}, {"fm6_organ_6", 54000, FM6_POLY}, {"rest", 56000, 0},
+#endif
 #else
     SOFT_SWEEP(2000, 1), SOFT_SWEEP(66000, 2), SOFT_SWEEP(130000, 3),
     {"saw_setup", 196000, 0},
@@ -30,6 +33,9 @@ static const struct phase {
 };
 #ifdef FELUCCA_AUDIO_PROFILE
 enum { SAW_SETUP = 3 };
+#ifdef FELUCCA_S31_FM6_BENCH
+enum { FM6_SETUP = 8, FM6_HOLD = 9 };
+#endif
 #else
 enum { SAW_SETUP = 1 + 3 * 16 };
 #endif
@@ -93,6 +99,14 @@ static void transition(unsigned next)
         trk[0].p[P_LEVEL] = TP[P_LEVEL].def;
         trk[0].p[P_VOICE] = V_POLY;
     }
+#ifdef FELUCCA_S31_FM6_BENCH
+    if (next == FM6_SETUP) {
+        set_engine_of(&trk[0], ENGI_FM6);
+        apply_preset_to(&trk[0], 6);  // Factory ORGAN, sustained for the full measurement.
+        trk[0].p[P_LEVEL] = TP[P_LEVEL].def;
+        trk[0].p[P_VOICE] = V_POLY;
+    }
+#endif
     for (unsigned i = 0; i < phases[next - 1].requested; ++i)
         note(0x80, chord[i], 0);
     for (unsigned i = 0; i < phases[next].requested; ++i)
@@ -327,6 +341,16 @@ void felucca_start(uint8_t *flash_image)
             printf("Felucca dual phase=%s worker_cycles=%lu worker_voices=%lu dispatches=%lu\n",
                    phases[logged].name, (unsigned long)m->worker_cycles, (unsigned long)m->worker_voices,
                    (unsigned long)m->dispatches);
+#ifdef FELUCCA_S31_FM6_BENCH
+            // The same ORGAN phase runs with serial and parallel FM6 for comparison.
+            if (logged == FM6_HOLD) {
+#if FELUCCA_CPU2 && (FELUCCA_RV & 512) && defined(OPT_PIPE)
+                if (m->dispatches != m->steady_frames / CTL || m->worker_voices < m->dispatches) result = 1;
+#else
+                if (m->dispatches || m->worker_voices) result = 1;
+#endif
+            } else
+#endif
 #ifdef OPT_PIPE
             /* Voices go to whichever core is free: the worker's share varies from block to block. */
             if (requested == 8 && (m->dispatches != m->steady_frames / CTL || m->worker_voices < m->dispatches))

@@ -1,5 +1,7 @@
 # Handover: Felucca bench on the ESP32-S31
 
+**Follow-up measured on the S31, 9 December 2026.** The new comparison includes FM6, the signed SAW transfer table and the noisy SAW kernel. Mask 60 remains available as the historical default. [Results, source changes and reproduction](RESULTS-CODEX.md)
+
 For whoever picks this up next. Results and build instructions are in [`README.md`](README.md); this note
 is what the README does not say: how the measurements were actually run, where the time goes now, what was
 already tried, and what looks worth trying.

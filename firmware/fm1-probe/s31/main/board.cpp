@@ -22,7 +22,9 @@
 
 namespace {
 constexpr uint32_t side = 240;
-#if defined(FELUCCA_AUDIO_PROFILE)
+#if defined(FELUCCA_S31_FM6_BENCH)
+constexpr unsigned run_seconds = 61;
+#elif defined(FELUCCA_AUDIO_PROFILE)
 constexpr unsigned run_seconds = 45;
 #else
 constexpr unsigned run_seconds = 243;

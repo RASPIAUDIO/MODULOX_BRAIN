@@ -6,6 +6,14 @@ if(NOT CMAKE_BUILD_EARLY_EXPANSION)
     endif()
     set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS
                  "${native}/prepare.py" "${native}/prepare_audio.py" "${FELUCCA_SOURCE}/platforms/m5stack/main/felucca_m5.c")
+    math(EXPR use_signed_curve "${FELUCCA_RV} & 64")
+    if(use_signed_curve AND FELUCCA_AUDIO_EXPERIMENT STREQUAL "opt")
+        set(tanh_source "${FELUCCA_SOURCE}/build/gen/felucca_tables.h")
+        set(tanh_generator "${CMAKE_CURRENT_LIST_DIR}/tanh_segments.py")
+        set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${tanh_generator}" "${tanh_source}")
+        execute_process(COMMAND "${PYTHON}" -B "${tanh_generator}" "${tanh_source}"
+                        "${CMAKE_CURRENT_BINARY_DIR}/s31_tanh_segments.inc" COMMAND_ERROR_IS_FATAL ANY)
+    endif()
     execute_process(COMMAND "${PYTHON}" -B "${native}/prepare.py" "${FELUCCA_SOURCE}" "${felucca_unit}" "${FELUCCA_AUDIO_EXPERIMENT}"
                     COMMAND_ERROR_IS_FATAL ANY)
 endif()
@@ -19,6 +27,12 @@ idf_component_register(
 
 # Same variant selection as ../../main/CMakeLists.txt.
 target_compile_definitions(${COMPONENT_LIB} PRIVATE FELUCCA_POLYPHONY_BENCH=1)
+if(FELUCCA_S31_FM6_BENCH)
+    if(NOT FELUCCA_AUDIO_EXPERIMENT)
+        message(FATAL_ERROR "FM6 phase requires an audio profiling variant")
+    endif()
+    target_compile_definitions(${COMPONENT_LIB} PRIVATE FELUCCA_S31_FM6_BENCH=1)
+endif()
 set(felucca_optimization -O2)
 if(FELUCCA_AUDIO_EXPERIMENT)
     target_compile_definitions(${COMPONENT_LIB} PRIVATE FELUCCA_AUDIO_PROFILE=1)
@@ -51,5 +65,5 @@ if(FELUCCA_FLAGS)
     set(felucca_flags ";${FELUCCA_FLAGS}")
 endif()
 set_source_files_properties("${felucca_unit}" PROPERTIES
-    INCLUDE_DIRECTORIES "${native};${FELUCCA_SOURCE};${FELUCCA_SOURCE}/build/gen;${FELUCCA_SOURCE}/firmware/src;${FELUCCA_SOURCE}/firmware/hal;${FELUCCA_SOURCE}/firmware/bsp/chip;${FELUCCA_SOURCE}/firmware/bsp/boards/fm1"
+    INCLUDE_DIRECTORIES "${CMAKE_CURRENT_BINARY_DIR};${native};${FELUCCA_SOURCE};${FELUCCA_SOURCE}/build/gen;${FELUCCA_SOURCE}/firmware/src;${FELUCCA_SOURCE}/firmware/hal;${FELUCCA_SOURCE}/firmware/bsp/chip;${FELUCCA_SOURCE}/firmware/bsp/boards/fm1"
     COMPILE_OPTIONS "-std=gnu99;-w;${felucca_optimization};-ffp-contract=off;-DFELUCCA_VERSION=\"v1.8.3-modulox\";-DFELUCCA_RV=${FELUCCA_RV}${felucca_flags}")

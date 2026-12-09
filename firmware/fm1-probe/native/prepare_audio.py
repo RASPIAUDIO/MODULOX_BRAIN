@@ -65,13 +65,21 @@ def instrument_audio(root, directory, port, prelude, label):
                        + "\n        profile_engine += profile_cycles() - t_engine;")
     if experiment in ("dual", "dual_ref") or early:
         voice = substitute(voice, "static uint32_t track_render(", '#include "dual_voices.inc"\nstatic uint32_t track_render(')
-        voice = substitute(voice, "    esync_coef(t);", "    const int batch_analog = e == &ENG_ANALOG && !fade && !T_SPREAD(t) && n == CTL;\n    esync_coef(t);")
+        eligible = "e == &ENG_ANALOG"
+        if label == "opt":
+            # FM6 has per-voice phase/envelope/feedback, and FELUCCA_CPU2 makes its
+            # two temporary operator buses local to each call. e->block runs before publication.
+            eligible = ("(e == &ENG_ANALOG"
+                        "\n#if FELUCCA_CPU2 && defined(FELUCCA_RV) && (FELUCCA_RV & 512) && defined(OPT_PIPE)"
+                        "\n             || e == &ENG_FM6\n#endif\n            )")
+        voice = substitute(voice, "    esync_coef(t);",
+                           f"    const int batch_voices = {eligible} && !fade && !T_SPREAD(t) && n == CTL;\n    esync_coef(t);")
         early_dispatch = "\n            prepare_voice_job(t, e, n, nr);" if early else ""
-        render_body = ("if (batch_analog) {\n            voice_batch.jobs[nr].voice = v;\n"
+        render_body = ("if (batch_voices) {\n            voice_batch.jobs[nr].voice = v;\n"
                        "            voice_batch.jobs[nr].modulation = m;" + early_dispatch + "\n        } else {\n            "
                        + render_body.replace("\n        ", "\n            ") + "\n        }")
         voice = substitute(voice, "    if (T_SPREAD(t))\n        SPREAD_SUM(out, t);",
-                           "    if (batch_analog) render_analog_batch(t, e, out, n, nr);\n"
+                           "    if (batch_voices) render_analog_batch(t, e, out, n, nr);\n"
                            "    if (T_SPREAD(t))\n        SPREAD_SUM(out, t);")
     voice = substitute(voice, render, render_body)
     if profiling:
@@ -182,6 +190,10 @@ def instrument_audio(root, directory, port, prelude, label):
             if label == "opt":
                 analog = substitute(analog, '#include "analog_saw.inc"\n', '#include "analog_saw.inc"\n#include "opt_saw.inc"\n')
                 analog = substitute(analog, "        render_saw_lp(t, v, out, n, m);\n", "        render_saw_lp_opt(t, v, out, n, m);\n")
+                analog = substitute(analog, "    else\n        analog_osc(t, v, out, n, m, 0);",
+                                    "#if defined(FELUCCA_RV) && (FELUCCA_RV & 260) == 260\n"
+                                    "    else if (!t->p[P_E0])\n        render_noisy_saw_rv(t, v, out, n, m);\n"
+                                    "#endif\n    else\n        analog_osc(t, v, out, n, m, 0);")
         if experiment == "saw":
             start = analog.index("static inline __attribute__((always_inline)) void analog_osc(")
             before, osc = analog[:start], analog[start:]

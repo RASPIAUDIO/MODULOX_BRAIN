@@ -1,5 +1,7 @@
 # Felucca polyphony bench on the ESP32-S31
 
+**Follow-up measured on the S31, 9 December 2026.** The new comparison includes FM6, the signed SAW transfer table and the noisy SAW kernel. Mask 60 remains available as the historical default. [Results, source changes and reproduction](RESULTS-CODEX.md)
+
 The same bench as on the Modulox Brain 32/16 (see [`../native/README.md`](../native/README.md)), built for the
 Espressif ESP32-S31 Function-CoreBoard-1 (RISC-V dual core at 320 MHz, 16 MB flash, 16 MB PSRAM).
 It compiles the same generated Felucca 1.8.3 sources and the same `opt` variant.
