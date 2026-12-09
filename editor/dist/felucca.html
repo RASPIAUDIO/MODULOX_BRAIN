@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Modulox · Felucca et Sloop</title>
   <link rel="stylesheet" href="./style.css?v=seq1-30">
-  <link rel="stylesheet" href="./felucca.css?v=3">
-  <script type="module" src="./felucca.mjs?v=4"></script>
+  <link rel="stylesheet" href="./felucca.css?v=4">
+  <script type="module" src="./felucca.mjs?v=7"></script>
 </head>
 <body class="felucca">
   <main>
@@ -34,6 +34,7 @@
           <button id="felucca-connect" class="primary" type="button">Connecter en USB</button>
           <button id="felucca-install" type="button" disabled>Installer Felucca</button>
           <button id="felucca-return" type="button" hidden>Revenir à Brain</button>
+          <button id="felucca-dsp" type="button" aria-pressed="false" hidden>DSP ×2</button>
         </div>
         <p id="felucca-status" role="status">Connecte le Modulox en USB.</p>
         <p id="felucca-session-note" class="felucca-model" hidden>Les projets Sloop restent en mémoire jusqu’au redémarrage.</p>
@@ -62,6 +63,26 @@
         <button id="felucca-release" type="button">Relâcher les touches</button>
         <span>Glisse ou fais défiler une molette.</span>
       </div>
+      <details id="felucca-samples" class="felucca-settings" hidden>
+        <summary>Samples Sloop</summary>
+        <div class="felucca-actions">
+          <label>Slot <select id="felucca-sample-slot">
+            <option value="0">USR1</option><option value="1">USR2</option>
+            <option value="2">USR3</option><option value="3">USR4</option>
+          </select></label>
+          <button id="felucca-rec" type="button" aria-pressed="false">Enregistrer le micro</button>
+          <button id="felucca-rec-save" type="button" disabled>Sauvegarder la prise</button>
+          <meter id="felucca-rec-level" min="0" max="32768" value="0" aria-label="Niveau crête du micro"></meter>
+        </div>
+        <div class="felucca-actions">
+          <label>Bibliothèque Brain <select id="felucca-sample-library"></select></label>
+          <button id="felucca-sample-load" type="button" disabled>Charger dans le slot</button>
+          <button id="felucca-sample-import" type="button">Importer un WAV</button>
+          <input id="felucca-sample-file" type="file" accept=".wav,audio/wav" hidden>
+          <button id="felucca-sample-refresh" type="button">Actualiser</button>
+        </div>
+        <output id="felucca-sample-status" aria-live="polite"></output>
+      </details>
       <details class="felucca-settings">
         <summary>Assignations MIDI</summary>
         <div class="felucca-actions">

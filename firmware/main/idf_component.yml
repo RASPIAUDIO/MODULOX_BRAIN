@@ -1,4 +1,7 @@
 dependencies:
   idf: ">=5.4.1,<6"
-  espressif/esp_tinyusb: "1.7.6"
+  espressif/esp_tinyusb:
+    version: "1.7.6"
+    rules:
+      - if: "target == esp32s3"
   espressif/esp-dsp: "1.8.2"

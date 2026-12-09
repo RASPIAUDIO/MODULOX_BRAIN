@@ -1,4 +1,5 @@
 #include "patch_usb.h"
+#include "audio_output.h"
 #include "controls.h"
 #include "display.h"
 #include "runtime_diagnostics.h"
@@ -18,14 +19,22 @@
 
 #include "cJSON.h"
 #include "freertos/task.h"
+#if CONFIG_IDF_TARGET_ESP32P4
+#include "driver/uart.h"
+#else
 #include "tusb.h"
+#endif
+
+void post_serial_midi(uint8_t status, uint8_t data1, uint8_t data2);
 
 namespace {
 
 char command[160];
 unsigned command_length = 0;
 bool command_overflow = false;
+#if !CONFIG_IDF_TARGET_ESP32P4
 bool cdc_was_connected = false;
+#endif
 constexpr unsigned header_space = 16;
 alignas(4) char response[header_space + 24576 + 1];
 unsigned response_length = 0;
@@ -39,6 +48,35 @@ Upload upload_kind = Upload::patch;
 unsigned upload_size = 0;
 unsigned uploaded = 0;
 TickType_t last_upload_byte = 0;
+
+unsigned read_transport(char* data, unsigned size)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    return std::max(uart_read_bytes(UART_NUM_0, data, size, 0), 0);
+#else
+    return tud_cdc_read(data, size);
+#endif
+}
+
+void flush_input()
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    uart_flush_input(UART_NUM_0);
+#else
+    tud_cdc_read_flush();
+#endif
+}
+
+unsigned write_transport(const char* data, unsigned size)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    return std::max(uart_tx_chars(UART_NUM_0, data, size), 0);
+#else
+    const unsigned written = tud_cdc_write(data, size);
+    tud_cdc_write_flush();
+    return written;
+#endif
+}
 
 void reply(const char* message)
 {
@@ -169,7 +207,7 @@ bool build_catalog(PatchStore::Modules modules, ModuleParameters settings, const
         !cJSON_AddBoolToObject(root.get(), "resourceTelemetry", true) ||
         !cJSON_AddBoolToObject(root.get(), "simpleEffects", true) ||
         !cJSON_AddBoolToObject(root.get(), "tb303", true) ||
-        !cJSON_AddBoolToObject(root.get(), "audioInput", true) ||
+        !cJSON_AddBoolToObject(root.get(), "audioInput", board_has_audio_input) ||
         !cJSON_AddBoolToObject(root.get(), "modulationEffects", true) ||
         !cJSON_AddBoolToObject(root.get(), "sequencers", true) ||
         !cJSON_AddNumberToObject(root.get(), "maxSequenceBytes", max_sequence_bytes) ||
@@ -246,6 +284,20 @@ void make_response(PatchStore& patches, PatchStore::Modules modules, const WaveS
         const std::unique_ptr<cJSON, decltype(&cJSON_Delete)> info(cJSON_CreateObject(), cJSON_Delete);
         if (!info || !firmware_info(info.get()) || !cJSON_PrintPreallocated(info.get(), response + header_space, sizeof(response) - header_space, false)) reply("ERR firmware-storage\n");
         else send_body(std::strlen(response + header_space));
+        return;
+    }
+    if (line.starts_with("MIDI ")) {
+        const auto bytes = line.substr(5);
+        const auto first = bytes.find(' ');
+        const auto second = first == std::string_view::npos ? first : bytes.find(' ', first + 1);
+        unsigned status, data1, data2;
+        if (second != std::string_view::npos &&
+            parse_number(bytes.substr(0, first), status) && status >= 0x80 && status <= 0xbf &&
+            parse_number(bytes.substr(first + 1, second - first - 1), data1) && data1 < 128 &&
+            parse_number(bytes.substr(second + 1), data2) && data2 < 128) {
+            post_serial_midi(status, data1, data2);
+            reply("OK 0\n");
+        } else reply("ERR midi-invalid\n");
         return;
     }
     if (line.starts_with("MIDIBLOCK ")) {
@@ -524,7 +576,7 @@ void receive_upload(PatchStore& patches, PatchStore::Modules modules, WaveStore&
 {
     const auto now = xTaskGetTickCount();
     if (now - last_upload_byte >= pdMS_TO_TICKS(3000)) {
-        tud_cdc_read_flush();
+        flush_input();
         upload_size = 0;
         samples.abort();
         sequence_store().abort();
@@ -532,7 +584,7 @@ void receive_upload(PatchStore& patches, PatchStore::Modules modules, WaveStore&
         reply("ERR timeout\n");
         return;
     }
-    const auto received = tud_cdc_read(response + uploaded, upload_size - uploaded);
+    const auto received = read_transport(response + uploaded, upload_size - uploaded);
     if (received) {
         last_upload_byte = now;
         uploaded += received;
@@ -597,6 +649,7 @@ void service_patch_usb(PatchStore& patches, PatchStore::Modules modules, WaveSto
                        bool (*prune_waves)(), bool recording, SampleDeleteStatus (*delete_sample)(const char*))
 {
     firmware_update_service();
+#if !CONFIG_IDF_TARGET_ESP32P4
     const bool connected = tud_cdc_connected();
     const bool disconnected = cdc_was_connected && !connected;
     cdc_was_connected = connected;
@@ -608,11 +661,11 @@ void service_patch_usb(PatchStore& patches, PatchStore::Modules modules, WaveSto
         command_overflow = false;
     }
     if (!connected) return;
+#endif
     if (!upload_size && sequence_store().writing() &&
         xTaskGetTickCount() - sequence_activity > pdMS_TO_TICKS(10000)) sequence_store().abort();
     if (sent < response_length) {
-        sent += tud_cdc_write(response + sent, response_length - sent);
-        tud_cdc_write_flush();
+        sent += write_transport(response + sent, response_length - sent);
         return;
     }
     if (upload_size) {
@@ -620,10 +673,8 @@ void service_patch_usb(PatchStore& patches, PatchStore::Modules modules, WaveSto
         return;
     }
     for (unsigned i = 0; i < sizeof(command); ++i) {
-        const int byte = tud_cdc_read_char();
-        if (byte < 0) {
-            break;
-        }
+        char byte;
+        if (!read_transport(&byte, 1)) break;
         if (byte == '\n') {
             const auto line = command_overflow ? std::string_view{} : std::string_view{command, command_length};
             // The virtual panel also needs to show and stop an ongoing recording.

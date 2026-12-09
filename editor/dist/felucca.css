@@ -136,7 +136,7 @@ button.felucca-dial::after {
 .felucca-panel .felucca-keys button.sharp { color: #f0e9f7; background: #6d5f7e; border-color: #8c789c; }
 .felucca-panel .felucca-keys button:enabled:not(.active):hover { filter: brightness(1.16); }
 .felucca-panel :is(.felucca-keys, .felucca-buttons, .felucca-octave) button.active,
-.felucca-panel button[aria-pressed=true] { color: #1b1525; background: var(--accent); border-color: var(--accent); }
+.felucca-panel button[aria-pressed=true], #felucca-dsp[aria-pressed=true] { color: #1b1525; background: var(--accent); border-color: var(--accent); }
 .felucca-panel :is(.felucca-keys, .felucca-buttons, .felucca-octave) button { touch-action: none; user-select: none; }
 .felucca-console button:disabled { opacity: .68; }
 .felucca-performance { margin-top: 11px; }

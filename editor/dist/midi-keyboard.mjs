@@ -109,6 +109,7 @@ export function initializeMidiKeyboard(drawer) {
   let suspended = false;
   let requesting = false;
   let emulatorMode = false;
+  let serialOutput;
   let holdMode = false;
   const startNote = () => 12 * (octave + 1);
   const player = createNotePlayer((note, held) => {
@@ -190,6 +191,20 @@ export function initializeMidiKeyboard(drawer) {
 
   function refreshOutputs() {
     if (emulatorMode) return;
+    connect.hidden = Boolean(serialOutput || access) || !navigator.requestMIDIAccess;
+    if (serialOutput) {
+      portLabel.hidden = true;
+      selectOutput(serialOutput);
+      message.textContent = tr("MIDI connecté à {0}.", serialOutput.name);
+      return;
+    }
+    if (!access) {
+      portLabel.hidden = true;
+      selectOutput(undefined);
+      message.textContent = tr(navigator.requestMIDIAccess ? "Branche le Modulox en USB et active le MIDI." :
+        "Ouvre le configurateur dans Chrome ou Edge pour utiliser le MIDI USB.");
+      return;
+    }
     const candidates = moduloxOutputs(access.outputs.values());
     const selected = candidates.find(port => port.id === ports.value) ?? (candidates.length === 1 ? candidates[0] : undefined);
     ports.replaceChildren(new Option(tr("Choisir un Modulox"), ""));
@@ -278,13 +293,12 @@ export function initializeMidiKeyboard(drawer) {
         selectOutput(target);
         message.textContent = target ? tr("Modulox émulé") : tr("Démarre l’émulateur pour jouer.");
         if (target) drawer.open = true;
-      } else if (access) {
-        refreshOutputs();
-      } else {
-        selectOutput(undefined);
-        message.textContent = tr(navigator.requestMIDIAccess ? "Branche le Modulox en USB et active le MIDI." :
-          "Ouvre le configurateur dans Chrome ou Edge pour utiliser le MIDI USB.");
-      }
+      } else refreshOutputs();
+    },
+    setSerialOutput(target) {
+      if (serialOutput === target) return;
+      serialOutput = target;
+      refreshOutputs();
     },
     setBusy(value) {
       if (suspended === value) return;

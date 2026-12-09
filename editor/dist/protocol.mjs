@@ -27,6 +27,7 @@ class DeviceError extends Error {
       "sample-in-use": tr("Ce sample est utilisé par un patch sauvegardé ou par le patch chargé sur le Modulox. Remplace-le dans ce patch avant de le supprimer."),
       "sample-busy": tr("Un enregistrement ou un transfert de sample est en cours. Réessaie après sa sauvegarde."),
       "recording-busy": tr("Un enregistrement est en cours sur le Modulox. Attends la fin de sa sauvegarde."),
+      "recording-input": tr("Le Modulox n’a pas pu démarrer ou arrêter la prise micro."),
       "screen-busy": tr("Les commandes du Modulox sont occupées. Réessaie dans un instant."),
       "firmware-busy": tr("Une mise à jour ou une vérification de démarrage est en cours."),
       "firmware-layout": tr("Le Modulox nécessite d’abord la migration vers le partitionnement A/B."),
@@ -144,6 +145,10 @@ async function rawExchange(port, run, timeoutMs = 8000) {
 export const fetchResources = port => exchange(port, async ({ command, json }) => {
   await command("RESOURCES"); return json(4096);
 });
+export const sendSerialMidi = (port, [status, note, velocity]) => exchange(port, async ({ command, number }) => {
+  await command(`MIDI ${status} ${note} ${velocity}`);
+  await number(0);
+});
 export function setMidiControlFrames(port, frames) {
   if (frames !== 32 && frames !== 128) throw new RangeError("Cadence MIDI invalide.");
   return exchange(port, async ({ command, number }) => {
@@ -155,20 +160,26 @@ export const fetchFirmwareInfo = port => exchange(port, async ({ command, json }
   await command("FWINFO"); return json(2048);
 });
 
-export function feluccaRequest(port, request, max = 0) {
-  return exchange(port, async ({ command, line, take }) => {
+export function feluccaRequest(port, request, max = 0, { payload, timeout = 2500 } = {}) {
+  return exchange(port, async ({ command, line, take, write }) => {
     await command(request);
+    let remaining = payload;
     for (let skipped = 0; skipped < 32; ++skipped) {
       const received = (await line(1024)).trimEnd();
       if (received.startsWith("FL ERR ")) throw new DeviceError(received.slice(7));
+      if (received === "FL READY" && remaining) {
+        await write(remaining);
+        remaining = undefined;
+        continue;
+      }
       const match = /^FL OK (\d+)$/.exec(received);
       if (!match) continue;
       const size = Number(match[1]);
-      if (size > max) break;
+      if (size > max || remaining) break;
       return take(size);
     }
     throw new Error(tr("Réponse série invalide."));
-  }, 2500);
+  }, timeout);
 }
 
 export function fetchScreenBands(port, revision, firstBand, maxBytes) {

@@ -101,7 +101,7 @@ bool firmware_info(cJSON* object) {
         cJSON_AddNumberToObject(object, "psramBytes", psram_bytes) &&
         cJSON_AddNumberToObject(object, "sampleStorageBytes", MODULOX_SAMPLE_BYTES) &&
         cJSON_AddBoolToObject(object, "memoryOk", memory_ok) &&
-        cJSON_AddStringToObject(object, "chip", "esp32s3") &&
+        cJSON_AddStringToObject(object, "chip", CONFIG_IDF_TARGET) &&
         cJSON_AddStringToObject(object, "version", app->version) &&
         cJSON_AddStringToObject(object, "project", app->project_name) &&
         cJSON_AddStringToObject(object, "buildId", build) &&
@@ -138,7 +138,7 @@ const char* firmware_update_write(unsigned offset, std::span<const char> bytes) 
         if (bytes.size() < descriptor_offset + sizeof(esp_app_desc_t)) return fail("firmware-invalid");
         esp_image_header_t image; esp_app_desc_t app;
         std::memcpy(&image, bytes.data(), sizeof(image)); std::memcpy(&app, bytes.data() + descriptor_offset, sizeof(app));
-        if (image.magic != ESP_IMAGE_HEADER_MAGIC || image.chip_id != ESP_CHIP_ID_ESP32S3 || app.magic_word != ESP_APP_DESC_MAGIC_WORD ||
+        if (image.magic != ESP_IMAGE_HEADER_MAGIC || image.chip_id != CONFIG_IDF_FIRMWARE_CHIP_ID || app.magic_word != ESP_APP_DESC_MAGIC_WORD ||
             std::strncmp(app.project_name, esp_app_get_description()->project_name, sizeof(app.project_name)) != 0) return fail("firmware-incompatible");
         first_chunk = false;
     }

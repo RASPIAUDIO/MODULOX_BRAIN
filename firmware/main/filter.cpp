@@ -177,8 +177,11 @@ void Filter::update_tracked(Voice& voice, float note, const Modulation* cutoff_m
 void IRAM_ATTR Filter::apply(float* samples, int frames, Settings& settings, History& history)
 {
     for (int stage = 0; stage < settings.stages; ++stage) {
-        dsps_biquad_f32_aes3(samples, samples, frames, settings.coefficients[stage].data(),
-                             history[stage].data());
+#if CONFIG_IDF_TARGET_ESP32P4
+        dsps_biquad_f32_arp4(samples, samples, frames, settings.coefficients[stage].data(), history[stage].data());
+#else
+        dsps_biquad_f32_aes3(samples, samples, frames, settings.coefficients[stage].data(), history[stage].data());
+#endif
     }
 }
 

@@ -1,7 +1,7 @@
 import { sequencerTypes, renderSequencer, readSequences, saveSequence, patchSamples, patchSequences } from "./sequencers.mjs";
-import { fetchSequence } from "./protocol.mjs?v=26";
+import { fetchSequence } from "./protocol.mjs?v=28";
 import { initializeLanguage, tr } from "./i18n.mjs";
-import { fetchResources, setMidiControlFrames, deleteDeviceSample, deletePatch, fetchPatches, fetchSample, fetchSampleLibrary, fetchSamplePreview, fetchWave, renameSample, uploadPatch, uploadSample, fetchFirmwareInfo, uploadFirmware, rollbackFirmware } from "./protocol.mjs?v=26";
+import { fetchResources, sendSerialMidi, setMidiControlFrames, deleteDeviceSample, deletePatch, fetchPatches, fetchSample, fetchSampleLibrary, fetchSamplePreview, fetchWave, renameSample, uploadPatch, uploadSample, fetchFirmwareInfo, uploadFirmware, rollbackFirmware } from "./protocol.mjs?v=28";
 import { builtinWaves, deleteWave, drawWave, maxPatchWaves, readLibrary, readWave, saveWaves } from "./waves.mjs?v=4";
 import {
   connectionError, firstOscillator, fm4Topologies, modulationError, moduleSpec, nodeSpec, normalizePatch, offlineCatalog, outputModule,
@@ -10,14 +10,14 @@ import {
 } from "./patch.mjs?v=20";
 import { deleteSample, drawSample, readSample, readSamples, sampleRate, sampleWav, saveSample } from "./samples.mjs?v=7";
 import { loadPresetAssets } from "./preset-assets.mjs";
-import { loadFactoryBank, planFactoryUpload, uploadFactoryBank } from "./factory-bank.mjs?v=4";
+import { loadFactoryBank, planFactoryUpload, uploadFactoryBank } from "./factory-bank.mjs?v=6";
 import { packPatch, readPatchFile, writePatchFile, folderPreference } from "./patch-files.mjs";
 import { compareVersions, fetchFirmwareRelease, fetchFirmwareImage, readFirmwareFile, validateFirmware } from "./firmware.mjs";
 import { boardForModel, defaultBoard, boardProfiles } from "./hardware.mjs";
 import { recoverFirmware } from "./firmware-recovery.mjs";
 import { factoryConsentValid, prepareFactoryInstaller } from "./factory-install.mjs";
-import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=3";
-import { initializeDeviceScreen } from "./device-screen.mjs?v=5";
+import { initializeMidiKeyboard } from "./midi-keyboard.mjs?v=4";
+import { initializeDeviceScreen } from "./device-screen.mjs?v=7";
 import { initializeModuloxEmulator } from "./modulox-emulator.mjs?v=3";
 
 await initializeLanguage();
@@ -55,6 +55,7 @@ let cableMidiPort;
 let cableEventPort;
 let catalog = offlineCatalog;
 let port;
+let serialMidiPending;
 let busy = "";
 let hasRead = false;
 let canUpload = false;
@@ -1496,6 +1497,7 @@ function changed(redraw = true) {
 
 async function disconnect() {
   const currentPort = port;
+  midiKeyboard.setSerialOutput(undefined);
   port = undefined;
   deviceCatalog = undefined;
   resourceSnapshot = undefined; resourceReadAt = 0; resourceReadError = ""; resourceReading = false;
@@ -1507,6 +1509,8 @@ async function disconnect() {
   canUpload = false;
   if (currentPort) {
     await deviceScreen.idle();
+    await serialMidiPending;
+    serialMidiPending = undefined;
     await currentPort.close().catch(() => {});
   }
 }
@@ -1963,11 +1967,20 @@ $("arrange").onclick = () => {
 };
 $("connect").onclick = () => perform(tr("Connexion USB…"), async () => {
   if (port) return disconnect();
-  const selected = await navigator.serial.requestPort({ filters: [{ usbVendorId: 0x303a, usbProductId: 0x4009 }] });
+  const filters = [{ usbVendorId: 0x303a, usbProductId: 0x4009 }];
+  if (new URLSearchParams(location.search).has("p4")) {
+    filters.push({ usbVendorId: 0x1a86, usbProductId: 0x55d3 }); // P4-NANO USB-C (CH343)
+  }
+  const selected = await navigator.serial.requestPort({ filters });
   await selected.open({ baudRate: 115200 });
   port = selected;
   await port.setSignals({ dataTerminalReady: true });
   await readDevice();
+  if (currentFirmware?.model === "modulox-brain-p4-nano") {
+    midiKeyboard.setSerialOutput({ name: "ModuloX P4-NANO", state: "connected", send(bytes) {
+      serialMidiPending = sendSerialMidi(selected, bytes).catch(error => showError(error.message));
+    } });
+  }
   if (expectedFirmware && currentFirmware) {
     currentFirmware = await fetchFirmwareInfo(port);
     verifyFirmwareRestart();

@@ -1,0 +1,7 @@
+# Name, Type, SubType, Offset, Size
+nvs, data, nvs, , 0x6000
+factory, app, factory, 0x10000, 2M
+patches, data, spiffs, , 128K
+userpatches, data, nvs, , 128K
+waves, data, nvs, , 640K
+samples, data, spiffs, , 10M

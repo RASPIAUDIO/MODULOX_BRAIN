@@ -4,10 +4,10 @@
   "chip": "esp32s3",
   "layout": "ab-1.5m-32m-v1",
   "protocol": 1,
-  "version": "2.8.5-sloop.1",
-  "size": 933424,
-  "sha256": "9bdbafece417f3db5bc487f37427c7acbfbecf2de40fac6057f019d85199d93d",
-  "buildId": "076afe8891a530753a8cdecad7cc7f5ed93f9d95c59b38c22ca2c3938bd5ebf6",
-  "file": "modulox-2.8.5-sloop.1.bin",
+  "version": "2.8.5-sloop.5",
+  "size": 985856,
+  "sha256": "724d73e1e6de70f1678edb836774557b53bb0519fd26f382af3240633cc1affb",
+  "buildId": "aeba8627dfa042556e32b76e660e52701a69ac70714866c8df15309ee3d13d74",
+  "file": "modulox-2.8.5-sloop.5.bin",
   "source": "https://github.com/isod89/sloop-fm1/tree/bac9c05ea7627449405aa10e48da21d75b6c8c56"
 }

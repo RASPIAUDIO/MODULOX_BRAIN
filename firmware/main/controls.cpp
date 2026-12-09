@@ -532,6 +532,7 @@ void apply_encoder(Selection& selection, int step)
 
 void input_task(void*)
 {
+#if !CONFIG_IDF_TARGET_ESP32P4
     gpio_config_t config{};
     config.mode = GPIO_MODE_INPUT;
     config.pull_up_en = GPIO_PULLUP_ENABLE;
@@ -547,9 +548,11 @@ void input_task(void*)
 
     std::array<ButtonState, buttons.size()> button_state{};
     Encoder encoder;
+#endif
     Selection selection = initial_selection;
     publish(selection);
     for (;;) {
+#if !CONFIG_IDF_TARGET_ESP32P4
         const TickType_t now = xTaskGetTickCount();
         for (unsigned i = 0; i < buttons.size(); ++i) {
             const auto [pin, input] = buttons[i];
@@ -559,6 +562,7 @@ void input_task(void*)
             apply_button(selection, input);
         }
         apply_encoder(selection, encoder.poll());
+#endif
         PanelInput input;
         for (int count = 0; count < 8 && xQueueReceive(remote_controls, &input, 0) == pdTRUE; ++count) {
             if (input == clockwise || input == counterclockwise) {

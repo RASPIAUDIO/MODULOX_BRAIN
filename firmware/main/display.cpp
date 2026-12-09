@@ -24,12 +24,14 @@ namespace {
 #include "../../libraries/TFT_eSPI/Fonts/glcdfont.c"
 #undef PROGMEM
 
-constexpr gpio_num_t backlight = GPIO_NUM_45;
 constexpr int stripe_height = mirror_band_height;
 static_assert(height % mirror_band_height == 0 && mirror_band_count < 255);
 DMA_ATTR uint16_t pixels[width * stripe_height];
+#if !CONFIG_IDF_TARGET_ESP32P4
+constexpr gpio_num_t backlight = GPIO_NUM_45;
 esp_lcd_panel_handle_t panel = nullptr;
 SemaphoreHandle_t completion = nullptr;
+#endif
 SemaphoreHandle_t mirror_mutex = nullptr;
 uint16_t* mirror = nullptr;
 uint32_t revision = 1;
@@ -49,15 +51,18 @@ void mirror_stripe(int x, int y, int w, int lines)
     xSemaphoreGive(mirror_mutex);
 }
 
+#if !CONFIG_IDF_TARGET_ESP32P4
 bool transfer_done(esp_lcd_panel_io_handle_t, esp_lcd_panel_io_event_data_t*, void* context)
 {
     BaseType_t awakened = pdFALSE;
     xSemaphoreGiveFromISR(static_cast<SemaphoreHandle_t>(context), &awakened);
     return awakened == pdTRUE;
 }
+#endif
 
 void transfer_stripe(int x, int y, int w, int lines)
 {
+#if !CONFIG_IDF_TARGET_ESP32P4
     const esp_err_t result = esp_lcd_panel_draw_bitmap(panel, x, y, x + w, y + lines, pixels);
     if (result != ESP_OK) {
         record_driver_error(DriverOperation::display_draw, result);
@@ -67,6 +72,7 @@ void transfer_stripe(int x, int y, int w, int lines)
         record_driver_error(DriverOperation::display_wait, ESP_ERR_TIMEOUT);
         ESP_ERROR_CHECK(ESP_ERR_TIMEOUT);
     }
+#endif
     mirror_stripe(x, y, w, lines);
 }
 
@@ -117,6 +123,7 @@ unsigned read_mirror(uint32_t since, unsigned first_band, std::span<char> output
 
 void init()
 {
+#if !CONFIG_IDF_TARGET_ESP32P4
     ESP_ERROR_CHECK(gpio_set_direction(backlight, GPIO_MODE_OUTPUT));
     ESP_ERROR_CHECK(gpio_set_level(backlight, 1));  // Backlight is active low.
 
@@ -159,6 +166,7 @@ void init()
     text(0, 0, width, height, {}, 1, 0, 0);
     ESP_ERROR_CHECK(esp_lcd_panel_disp_on_off(panel, true));
     ESP_ERROR_CHECK(gpio_set_level(backlight, 0));
+#endif
 }
 
 void text(int x, int y, int w, int h, std::string_view label, int scale,

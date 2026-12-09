@@ -1,5 +1,5 @@
 import { tr } from "./i18n.mjs";
-import { fetchScreenBands, sendScreenKey } from "./protocol.mjs?v=26";
+import { fetchScreenBands, sendScreenKey } from "./protocol.mjs?v=28";
 
 const headerBytes = 6;
 const lastBand = 255;

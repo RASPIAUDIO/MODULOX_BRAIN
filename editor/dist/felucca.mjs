@@ -1,7 +1,9 @@
 import { initializeLanguage, tr } from "./i18n.mjs";
-import { applyBands, geometry } from "./device-screen.mjs?v=5";
+import { applyBands, geometry } from "./device-screen.mjs?v=7";
 import { fetchFirmwareImage, validateRelease } from "./firmware.mjs";
-import { feluccaRequest, fetchFirmwareInfo, uploadFirmware } from "./protocol.mjs?v=26";
+import { feluccaRequest, fetchFirmwareInfo, uploadFirmware } from "./protocol.mjs?v=28";
+import { readSample } from "./samples.mjs";
+import { sloopLoadSample, sloopRecording, sloopSampleLibrary, sloopSampleSlots, sloopSaveRecording, sloopUploadSample } from "./sloop-samples.mjs";
 
 await initializeLanguage();
 
@@ -18,11 +20,13 @@ const firmwares = { felucca: "Felucca", sloop: "Sloop" };
 const releaseCache = new Map();
 const firmwareChoice = $("firmware");
 const selectedFirmware = () => firmwareChoice.value;
+const canToggleDsp = () => device?.mode === "sloop" && [0, 1, 2].includes(device.dspMode);
 const isPanel = () => Object.hasOwn(firmwares, device?.mode);
 const mappingKey = "modulox.felucca.midi.v1";
 
 let port, device, busy = false, screenTimer, screenJob, screen;
 let awaitingMode, priorBrain;
+let recording, sampleTimer;
 const canvas = $("lcd");
 const ctx = canvas.getContext("2d", { alpha: false });
 let spec = geometry({ width: 280, height: 240, bandHeight: 8 });
@@ -56,9 +60,13 @@ function render() {
   $("install").disabled = busy || isPanel() || !device?.usbUpdate || device.model !== model || device.pendingVerify || !releaseCache.has(mode);
   $("return").hidden = !isPanel();
   $("return").disabled = busy;
+  $("dsp").hidden = !canToggleDsp();
+  $("dsp").disabled = busy;
+  $("dsp").ariaPressed = String(canToggleDsp() && device.dspMode !== 0);
   $("panel").disabled = busy || !isPanel() || !device.ready;
   $("jack-controls").hidden = !Number.isInteger(device?.jackLevel);
   $("session-note").hidden = isPanel() ? device.mode !== "sloop" : mode !== "sloop";
+  renderSamples();
 }
 
 async function action(work) {
@@ -124,6 +132,10 @@ async function connect(selected) {
     screen = { frame: ctx.createImageData(spec.width, spec.height), since: 0, first: 0, anchor: 0, changed: false };
     status(tr("{0} connecté · son sur le Modulox", active));
     scheduleScreen();
+    if ($("samples").open && samplesSupported()) {
+      await refreshLibrary(next);
+      await checkRecording(next);
+    }
   } catch (error) {
     await disconnect(false);
     throw error;
@@ -134,8 +146,13 @@ async function disconnect(releaseKeys = true) {
   if (!port) return;
   const previous = port;
   clearTimeout(screenTimer);
+  clearTimeout(sampleTimer);
   const remote = releaseKeys && isPanel() && device.ready;
   port = device = screen = undefined;
+  recording = undefined;
+  $("sample-library").replaceChildren();
+  $("sample-status").textContent = "";
+  for (const [index, option] of Array.from($("sample-slot").options).entries()) option.textContent = "USR" + (index + 1);
   resetKeys();
   await screenJob?.catch(() => {});
   if (remote) await feluccaRequest(previous, "FLEVENT R 0 0 0").catch(() => {});
@@ -171,6 +188,125 @@ $("install").onclick = () => action(async () => {
     await disconnect(false);
     status(tr("{0} redémarre. Connecte son nouveau port USB pour terminer l’installation.", firmwares[mode]));
   } finally { $("progress").hidden = true; }
+});
+
+$("dsp").onclick = () => action(async () => {
+  if (!port || !canToggleDsp() || !device.ready || device.pendingVerify) return;
+  const current = port;
+  const mode = device.dspMode ? 0 : 1;
+  await feluccaRequest(current, "FLDSP " + mode);
+  if (port === current) device.dspMode = mode;
+});
+
+const sampleStatus = message => { $("sample-status").textContent = message; };
+const sampleSlot = () => Number($("sample-slot").value);
+const samplesSupported = () => device?.mode === "sloop" && device.samples === true && device.ready;
+
+function renderSamples() {
+  $("samples").hidden = !samplesSupported();
+  const active = recording?.active === true;
+  const storage = device?.sampleStorage === true;
+  $("rec").ariaPressed = String(active);
+  $("rec").textContent = active ? tr("Arrêter la prise") : tr("Enregistrer le micro");
+  $("rec").disabled = busy || device?.sampleStartup === true;
+  $("rec-save").disabled = busy || !storage || active || !(recording?.slot >= 0) || recording.saved;
+  $("rec-level").value = recording?.peak ?? 0;
+  $("sample-slot").disabled = busy || active;
+  $("sample-load").disabled = busy || active || !storage || !$("sample-library").value;
+  $("sample-import").disabled = busy || active || !storage;
+  $("sample-refresh").disabled = busy || active;
+}
+
+async function refreshSlots(current) {
+  const slots = await sloopSampleSlots(current);
+  if (port !== current) return;
+  for (const [index, option] of Array.from($("sample-slot").options).entries())
+    option.textContent = slots[index]?.label ? `USR${index + 1} · ${slots[index].label}` : `USR${index + 1}`;
+}
+
+async function refreshLibrary(current, select = $("sample-library").value) {
+  const until = performance.now() + 20000;
+  let info = await readInfo(current);
+  while (port === current && info.sampleStartup && performance.now() < until) {
+    sampleStatus(tr("Ouverture de la bibliothèque Brain…"));
+    await new Promise(resolve => setTimeout(resolve, 250));
+    if (port !== current) return;
+    info = await readInfo(current);
+  }
+  if (port !== current) return;
+  device.sampleStorage = info.sampleStorage;
+  device.sampleStartup = info.sampleStartup;
+  if (info.sampleStartup) throw new Error(tr("La bibliothèque Brain est encore en cours d’ouverture."));
+  sampleStatus("");
+  const list = info.sampleStorage ? await sloopSampleLibrary(current) : [];
+  if (port !== current) return;
+  $("sample-library").replaceChildren(...list.map(({ id, label }) => new Option(label, id)));
+  if (list.some(item => item.id === select)) $("sample-library").value = select;
+  if (!info.sampleStorage) sampleStatus(tr("La partition samples est indisponible sur le Brain."));
+  await refreshSlots(current);
+}
+
+async function checkRecording(current) {
+  const state = await sloopRecording(current);
+  if (port !== current) return;
+  recording = state;
+  renderSamples();
+  if (state.active) {
+    sampleStatus(tr("Prise micro en cours · {0} s", (state.frames / 44100).toFixed(1)));
+    clearTimeout(sampleTimer);
+    sampleTimer = setTimeout(() => checkRecording(current).catch(error => {
+      if (port === current) showError(error.message);
+    }), 200);
+  } else if (state.error) {
+    sampleStatus(tr("La prise micro a échoué. Les samples précédents sont disponibles."));
+  } else if (state.slot >= 0) {
+    sampleStatus(state.saved ? tr("Prise sauvée dans la bibliothèque Brain.") :
+      tr("Prise disponible dans USR{0} · {1} s", state.slot + 1, (state.frames / 44100).toFixed(1)));
+    await refreshSlots(current);
+  }
+}
+
+$("samples").ontoggle = () => {
+  if ($("samples").open && samplesSupported() && port)
+    return action(async () => { const current = port; await refreshLibrary(current); await checkRecording(current); });
+};
+$("sample-refresh").onclick = () => action(async () => {
+  sampleStatus("");
+  await refreshLibrary(port);
+});
+$("sample-library").onchange = renderSamples;
+$("sample-load").onclick = () => action(async () => {
+  const current = port, slot = sampleSlot();
+  await sloopLoadSample(current, slot, $("sample-library").value);
+  await refreshSlots(current);
+  sampleStatus(tr("Sample disponible dans USR{0}.", slot + 1));
+});
+$("sample-import").onclick = () => $("sample-file").click();
+$("sample-file").onchange = () => {
+  const file = $("sample-file").files[0];
+  $("sample-file").value = "";
+  if (!file || !port) return;
+  return action(async () => {
+    const current = port, slot = sampleSlot();
+    const sample = await readSample(file);
+    await sloopUploadSample(current, sample, (done, total) =>
+      sampleStatus(tr("Import du WAV · {0} %", Math.round(100 * done / total))));
+    await sloopLoadSample(current, slot, sample.id);
+    await refreshLibrary(current, sample.id);
+    sampleStatus(tr("WAV enregistré dans Brain et disponible dans USR{0}.", slot + 1));
+  });
+};
+$("rec").onclick = () => action(async () => {
+  const current = port;
+  clearTimeout(sampleTimer);
+  await feluccaRequest(current, recording?.active ? "FLRECSTOP" : `FLRECSTART ${sampleSlot()}`);
+  await checkRecording(current);
+});
+$("rec-save").onclick = () => action(async () => {
+  const current = port;
+  await sloopSaveRecording(current);
+  await refreshLibrary(current);
+  await checkRecording(current);
 });
 
 $("return").onclick = () => action(async () => {

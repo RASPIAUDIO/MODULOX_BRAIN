@@ -1,0 +1,30 @@
+cmake_minimum_required(VERSION 3.19)
+set(IDF_TARGET esp32p4)
+set(MODULOX_FIRMWARE "${CMAKE_CURRENT_LIST_DIR}/../firmware")
+set(EXTRA_COMPONENT_DIRS "${MODULOX_FIRMWARE}/main")
+
+set(MODULOX_MODEL "p4-nano")
+set(BOARD_model "modulox-brain-p4-nano")
+set(BOARD_layout "p4-nano-16m-factory")
+set(BOARD_flashBytes 16777216)
+set(BOARD_psramBytes 33554432)
+set(BOARD_slotBytes 0)
+set(BOARD_ota0 0)
+set(BOARD_ota1 0)
+set(BOARD_sampleBytes 10485760)
+configure_file("${MODULOX_FIRMWARE}/boards/profile_config.h.in" generated/board_profile_config.h @ONLY)
+file(STRINGS "${MODULOX_FIRMWARE}/version.txt" PROJECT_VER LIMIT_COUNT 1)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${MODULOX_FIRMWARE}/version.txt")
+
+include($ENV{IDF_PATH}/tools/cmake/project.cmake)
+set(COMPONENTS main)
+project(modulox_p4_nano)
+
+if(NOT CONFIG_ESPTOOLPY_FLASHSIZE STREQUAL "16MB")
+    message(FATAL_ERROR "The P4-NANO project requires the 16 MB flash configuration")
+endif()
+
+# Keep initialization separate from normal flashes to preserve uploaded samples.
+set(empty_samples "${CMAKE_CURRENT_BINARY_DIR}/empty-samples")
+file(MAKE_DIRECTORY "${empty_samples}")
+spiffs_create_partition_image(samples "${empty_samples}")

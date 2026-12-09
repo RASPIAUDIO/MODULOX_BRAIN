@@ -1,10 +1,18 @@
+set(audio_output "audio_output.cpp")
+set(dsp_linker "dsp.lf")
+if(IDF_TARGET STREQUAL "esp32p4")
+    set(audio_output "${PROJECT_DIR}/audio_output.cpp")
+    set(dsp_linker "${PROJECT_DIR}/dsp.lf")
+    set(board_requires p4_codec)
+endif()
+
 idf_component_register(
-    SRCS "main.cpp" "audio_output.cpp" "synth_voice.cpp" "osc.cpp" "adsr.cpp"
+    SRCS "main.cpp" "${audio_output}" "synth_voice.cpp" "osc.cpp" "adsr.cpp"
          "display.cpp" "controls.cpp" "filter.cpp" "patch_store.cpp" "patch_usb.cpp" "waves.cpp"
          "runtime_diagnostics.cpp" "sample_store.cpp" "firmware_update.cpp"
     INCLUDE_DIRS "." "${CMAKE_BINARY_DIR}/generated"
-    PRIV_REQUIRES esp_driver_i2c esp_driver_i2s esp_driver_spi esp_driver_gpio esp_driver_uart esp_lcd spiffs json nvs_flash mbedtls esp_partition esp_timer app_update bootloader_support esp_psram spi_flash
-    LDFRAGMENTS "dsp.lf"
+    PRIV_REQUIRES esp_driver_i2c esp_driver_i2s esp_driver_spi esp_driver_gpio esp_driver_uart esp_lcd spiffs json nvs_flash mbedtls esp_partition esp_timer app_update bootloader_support esp_psram spi_flash ${board_requires}
+    LDFRAGMENTS "${dsp_linker}"
 )
 
 target_compile_options(${COMPONENT_LIB} PRIVATE -O2)

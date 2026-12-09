@@ -26,11 +26,13 @@
 #include "freertos/task.h"
 
 #include "esp_log.h"
+#if !CONFIG_IDF_TARGET_ESP32P4
 #include "hal/usb_serial_jtag_ll.h"
 #include "hal/usb_wrap_ll.h"
-#include "freertos/queue.h"
 #include "tinyusb.h"
 #include "tusb.h"
+#endif
+#include "freertos/queue.h"
 #include "nvs_flash.h"
 #ifdef MODULOX_USB_DIAGNOSTICS
 #include "soc/rtc_cntl_reg.h"
@@ -85,6 +87,7 @@ MidiLearnMap midi_learn;
 constexpr char tag[] = "modulox";
 constexpr unsigned queue_capacity = 32;
 constexpr unsigned command_queue_capacity = queue_capacity;
+#if !CONFIG_IDF_TARGET_ESP32P4
 constexpr unsigned usb_interface_count = 4;
 constexpr unsigned usb_config_length = TUD_CONFIG_DESC_LEN + TUD_MIDI_DESC_LEN + TUD_CDC_DESC_LEN;
 
@@ -97,6 +100,7 @@ constexpr char language[] = {0x09, 0x04, '\0'};
 const char* usb_strings[] = {
     language, "Modulox", "Modulox Sine", "", "Modulox Sine MIDI", "Modulox Patches",
 };
+#endif
 
 enum class MidiAction : uint8_t { note_on, note_off, all_notes_off, all_sound_off, disconnect, pause, pause_wave, resume, play_sample };
 enum MidiSource : uint8_t { usb, physical };
@@ -139,6 +143,7 @@ bool take_pending(std::atomic<bool>& pending)
     return pending.load(std::memory_order_relaxed) && pending.exchange(false, std::memory_order_acq_rel);
 }
 
+#if !CONFIG_IDF_TARGET_ESP32P4
 void IRAM_ATTR sync_edge(void*)
 {
     const ClockEvent event{static_cast<uint64_t>(esp_timer_get_time()), 3, 0xf8};
@@ -147,13 +152,16 @@ void IRAM_ATTR sync_edge(void*)
         clock_pending.store(true, std::memory_order_release);
     if (awakened) portYIELD_FROM_ISR();
 }
+#endif
 
+#if !CONFIG_IDF_TARGET_ESP32P4
 void enqueue_clock(uint8_t source, uint8_t status, uint16_t position = 0)
 {
     const ClockEvent event{static_cast<uint64_t>(esp_timer_get_time()), source, status, position};
     if (xQueueSend(clock_events, &event, 0) == pdTRUE)
         clock_pending.store(true, std::memory_order_release);
 }
+#endif
 
 const std::array<ModuleParameters, max_patch_modules>& patch_modules()
 {
@@ -476,6 +484,7 @@ void play_library_sample()
 
 void toggle_recording()
 {
+    if constexpr (!board_has_audio_input) return;
     const std::lock_guard guard(wave_mutex);
     const auto state = recording.state();
     if (state == RecordingState::recording || state == RecordingState::armed) { recording.stop(); return; }
@@ -632,14 +641,16 @@ void audio_task(void* startup_task)
 {
     i2s_chan_handle_t rx = nullptr;
     const i2s_chan_handle_t tx = start_i2s(SynthVoice::sample_rate, block_frames, &rx);
-    i2s_event_callbacks_t callbacks{};
-    callbacks.on_recv_q_ovf = receive_overflow;
-    ESP_ERROR_CHECK(i2s_channel_register_event_callback(rx, &callbacks, nullptr));
+    if (rx) {
+        i2s_event_callbacks_t callbacks{};
+        callbacks.on_recv_q_ovf = receive_overflow;
+        ESP_ERROR_CHECK(i2s_channel_register_event_callback(rx, &callbacks, nullptr));
+    }
     int16_t stereo[block_frames * 2];
     AudioInputStream<block_frames> input_stream;
     using InputMode = AudioInputStream<block_frames>::Mode;
     const auto select_input = [&](InputMode mode) {
-        return input_stream.select(mode, [&] { return i2s_channel_enable(rx) == ESP_OK; },
+        return rx && input_stream.select(mode, [&] { return i2s_channel_enable(rx) == ESP_OK; },
                                          [&] { return i2s_channel_disable(rx) == ESP_OK; });
     };
     uint64_t busy_cycles = 0;
@@ -819,6 +830,9 @@ void audio_task(void* startup_task)
             measured_blocks = 0;
         }
 
+#if CONFIG_IDF_TARGET_ESP32P4
+        downmix_to_codec(stereo);
+#endif
         size_t written = 0;
         const esp_err_t result = i2s_channel_write(tx, stereo, sizeof(stereo), &written, 100);
         if (result != ESP_OK) {
@@ -855,6 +869,7 @@ void enqueue_midi(uint8_t status_byte, uint8_t data1, uint8_t data2, MidiSource 
     post_midi_event(event, portMAX_DELAY);
 }
 
+#if !CONFIG_IDF_TARGET_ESP32P4
 struct SerialMidi {
     uint8_t status = 0;
     uint8_t first = 0;
@@ -893,6 +908,7 @@ struct SerialMidi {
         }
     }
 };
+#endif
 
 #ifdef MODULOX_USB_DIAGNOSTICS
 void usb_trace(const char* stage)
@@ -913,8 +929,16 @@ void usb_trace(const char* stage)
 }
 #endif
 
-void usb_midi_task(void*)
+void connection_task(void*)
 {
+#if CONFIG_IDF_TARGET_ESP32P4
+    // The USB-C CH343 shares UART0 with the boot log. Keep the port quiet
+    // once the serial protocol is ready so it can also carry binary patches.
+    ESP_ERROR_CHECK(uart_driver_install(UART_NUM_0, 4096, 0, 0, nullptr, 0));
+    firmware_boot_ready(firmware_usb_ready);
+    ESP_LOGI(tag, "ModuloX P4 serial ready at 115200 baud");
+    esp_log_level_set("*", ESP_LOG_NONE);
+#else
 #ifdef MODULOX_USB_DIAGNOSTICS
     usb_trace("before");
 #endif
@@ -958,7 +982,9 @@ void usb_midi_task(void*)
     ESP_ERROR_CHECK(uart_driver_install(UART_NUM_2, 256, 0, 0, nullptr, 0));
     SerialMidi din;
     bool was_mounted = false;
+#endif
     for (;;) {
+#if !CONFIG_IDF_TARGET_ESP32P4
 #ifdef MODULOX_USB_DIAGNOSTICS
         if (!trace_recorded && esp_timer_get_time() > 12000000) { usb_trace("later"); trace_recorded = true; }
 #endif
@@ -985,6 +1011,7 @@ void usb_midi_task(void*)
         for (int i = 0; i < count; ++i) {
             din.receive(bytes[i]);
         }
+#endif
         {
             const std::lock_guard guard(wave_mutex);
             service_patch_usb(patches, patch_modules(), wave_store, sample_store, prune_waves, recording.busy(), delete_sample);
@@ -994,6 +1021,15 @@ void usb_midi_task(void*)
 }
 
 }  // namespace
+
+void post_serial_midi(uint8_t status, uint8_t data1, uint8_t data2)
+{
+#if CONFIG_IDF_TARGET_ESP32P4
+    enqueue_midi(status, data1, data2, physical);
+#else
+    enqueue_midi(status, data1, data2, usb);
+#endif
+}
 
 bool audio_memory_benchmark(cJSON* object)
 {
@@ -1070,6 +1106,9 @@ bool resource_info(cJSON* object)
         if (!cJSON_AddNumberToObject(profile, audio_cycle_labels[i], audio_cycle_averages[i].load(std::memory_order_relaxed)))
             return false;
     return cJSON_AddNumberToObject(object, "version", 1) &&
+        cJSON_AddNumberToObject(object, "cpuFrequencyMHz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ) &&
+        cJSON_AddNumberToObject(object, "sampleRate", SynthVoice::sample_rate) &&
+        cJSON_AddNumberToObject(object, "blockFrames", block_frames) &&
         cJSON_AddNumberToObject(object, "timestampMs", esp_timer_get_time() / 1000) &&
         cJSON_AddNumberToObject(object, "psramTotal", heap_caps_get_total_size(external)) &&
         cJSON_AddNumberToObject(object, "psramFree", heap_caps_get_free_size(external)) &&
@@ -1119,6 +1158,7 @@ extern "C" void app_main()
     midi_events = xQueueCreate(command_queue_capacity, sizeof(MidiEvent));
     clock_events = xQueueCreate(64, sizeof(ClockEvent));
     ESP_ERROR_CHECK(midi_events && clock_events ? ESP_OK : ESP_ERR_NO_MEM);
+#if !CONFIG_IDF_TARGET_ESP32P4
     gpio_config_t sync{};
     sync.pin_bit_mask = 1ULL << GPIO_NUM_48;
     sync.mode = GPIO_MODE_INPUT;
@@ -1127,6 +1167,7 @@ extern "C" void app_main()
     ESP_ERROR_CHECK(gpio_config(&sync));
     ESP_ERROR_CHECK(gpio_install_isr_service(0));
     ESP_ERROR_CHECK(gpio_isr_handler_add(GPIO_NUM_48, sync_edge, nullptr));
+#endif
     ESP_ERROR_CHECK(xTaskCreatePinnedToCore(audio_task, "audio", 4096, xTaskGetCurrentTaskHandle(),
                                           20, nullptr, 1)
                     == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
@@ -1145,7 +1186,7 @@ extern "C" void app_main()
                     [] { voice.request_filter_response(); }}, midi_learn,
                    initial_patch, module_mask);
     firmware_boot_ready(firmware_controls_ready);
-    ESP_ERROR_CHECK(xTaskCreatePinnedToCore(usb_midi_task, "usb_midi", 6144, nullptr, 6, nullptr, 0)
+    ESP_ERROR_CHECK(xTaskCreatePinnedToCore(connection_task, "usb_midi", 6144, nullptr, 6, nullptr, 0)
                     == pdPASS ? ESP_OK : ESP_ERR_NO_MEM);
 }
 
